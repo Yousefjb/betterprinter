@@ -26,9 +26,9 @@ export function loadArabicFont(doc: PdfDocument): number | null {
   })
 }
 
-/** Writes one line of black text at (x, y), then applies `turn`. `font` is a loaded font or the name of a standard one. */
+/** Writes one line of text at (x, y), then applies `turn`. `font` is a loaded font or the name of a standard one. `grey` is 0 for black. */
 export function drawText(
-  page: PdfPage, text: string, font: number | string, size: number, x: number, y: number, align: 'left' | 'center' | 'right', turn?: Matrix
+  page: PdfPage, text: string, font: number | string, size: number, x: number, y: number, align: 'left' | 'center' | 'right', turn?: Matrix, grey = 0
 ): void {
   const { api } = page.lib
   const object = typeof font === 'string'
@@ -45,5 +45,6 @@ export function drawText(
   const shift = align === 'left' ? left : align === 'right' ? right : (left + right) / 2
   api.FPDFPageObj_Transform(object, 1, 0, 0, 1, x - shift, y)
   if (turn) api.FPDFPageObj_Transform(object, ...turn)
+  if (grey) api.FPDFPageObj_SetFillColor(object, grey, grey, grey, 255)
   api.FPDFPage_InsertObject(page.handle, object)
 }

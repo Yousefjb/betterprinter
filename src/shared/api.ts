@@ -13,6 +13,8 @@ export interface JobView {
   updated: number
   settings: BookSettings
   sheetCount: number
+  /** What each page of the finished book is called, without the blanks. */
+  pageNames: string[]
   /** Sheet numbers, from 0, printed in each round. */
   rounds: number[][]
   state: JobState
@@ -49,6 +51,8 @@ export interface Api {
   sendJob(id: string, event: JobEvent): Promise<void>
   cancelPrint(id: string): Promise<void>
   removeJob(id: string): Promise<void>
+  /** Draws one side of a sheet of a print job. */
+  jobSide(id: string, sheet: number, face: Face, width: number): Promise<RawImage>
   unlockJob(id: string, password: string): Promise<void>
   showFiles(): Promise<void>
 

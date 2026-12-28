@@ -25,8 +25,16 @@ export class Harness {
     await this.app.evaluate(({ dialog }, path) => {
       dialog.showOpenDialog = async () => ({ canceled: false, filePaths: [path] })
     }, sample(name))
-    await this.page.getByRole('button', { name: 'Choose PDF' }).click()
+    await this.page.getByRole('button', { name: 'Choose a PDF' }).click()
     await this.page.waitForSelector('.stage canvas[data-ready]')
+  }
+
+  /** Opens the print page with the given printer. */
+  async print(printer = 'Save as PDF files (no paper)'): Promise<void> {
+    await this.page.getByRole('button', { name: 'Print', exact: true }).click()
+    await this.page.getByRole('button', { name: 'Change' }).click()
+    await this.page.getByLabel('Printer').selectOption({ label: printer })
+    await this.page.getByRole('button', { name: 'Done' }).click()
   }
 
   async printed(): Promise<string[]> {

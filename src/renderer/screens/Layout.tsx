@@ -2,10 +2,11 @@ import { useDeferredValue, useMemo } from 'react'
 import { AUTO_GROUP_SHEETS, MAX_SINGLE_STACK, impose, type BlankPlacement, type Side } from '../../core/imposition'
 import { SPREAD, type Face } from '../../core/layout'
 import { pageKey } from '../../core/pageKey'
+import { pageLabel } from '../../core/pageList'
 import type { PageNumbers } from '../../core/pageNumbers'
 import type { BookInfo } from '../../shared/types'
 import { Picture } from '../Picture'
-import { pageLabel, useBookPages } from '../bookPages'
+import { useBookPages } from '../bookPages'
 import { useApp } from '../store'
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`

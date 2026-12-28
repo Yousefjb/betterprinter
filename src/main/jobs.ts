@@ -4,9 +4,11 @@ import { copyFile, mkdir, mkdtemp, readdir, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { batches, impose } from '../core/imposition'
+import { pageLabel } from '../core/pageList'
+import type { Face } from '../core/layout'
 import { NEW_JOB, next, resume, sheetsToPrint, type JobEvent } from '../core/job'
 import type { JobView, NewJob } from '../shared/api'
-import { DEFAULT_SETTINGS, UNTESTED_PROFILE, noEdits, type BookEdits } from '../shared/types'
+import { DEFAULT_SETTINGS, UNTESTED_PROFILE, noEdits, type BookEdits, type PrinterProfile, type RawImage } from '../shared/types'
 import type { EngineClient } from './engineClient'
 import type { Printers } from './printing/printers'
 import { readJson, writeJson } from './store'
@@ -16,7 +18,8 @@ interface Job { view: JobView; edits: BookEdits }
 /** Print jobs that survive closing the app. Each keeps its own copy of the book. */
 export class Jobs {
   private readonly jobs = new Map<string, Job>()
-  private readonly books = new Map<string, string>()
+  /** Open books by job. Promises, so two requests at once share one book. */
+  private readonly books = new Map<string, Promise<string>>()
   /** Kept in memory only. A resumed job asks for the password again. */
   private readonly passwords = new Map<string, string>()
   private readonly running = new Map<string, AbortController>()
@@ -33,8 +36,12 @@ export class Jobs {
       const job = await readJson<Job>(join(this.folder, id, 'job.json'))
       if (!job) continue
       // Jobs saved by an older version lack newer settings.
-      job.view = { ...job.view, settings: { ...DEFAULT_SETTINGS, ...job.view.settings }, profile: { ...UNTESTED_PROFILE, ...job.view.profile }, state: resume(job.view.state), status: '', error: '', needsPassword: false }
       job.edits = { ...noEdits(0), ...job.edits }
+      job.view = {
+        ...job.view, settings: { ...DEFAULT_SETTINGS, ...job.view.settings }, profile: { ...UNTESTED_PROFILE, edgeMarked: false, ...(job.view.profile as Partial<PrinterProfile>) },
+        pageNames: job.view.pageNames ?? job.edits.order.map((source) => pageLabel({ source, part: 0 })),
+        state: resume(job.view.state), status: '', error: '', needsPassword: false
+      }
       this.jobs.set(id, job)
     }
   }
@@ -54,7 +61,7 @@ export class Jobs {
     // On most Macs this copy takes no extra space.
     await copyFile(this.engine.pathOf(bookId), this.bookFile(id), constants.COPYFILE_FICLONE)
     const view: JobView = {
-      id, title, printer, printerLabel: info.label, updated: Date.now(), settings, sheetCount: sheets.length,
+      id, title, printer, printerLabel: info.label, updated: Date.now(), settings, sheetCount: sheets.length, pageNames: pages.map(pageLabel),
       rounds: batches(sheets, settings.binding, sheetsPerRound).map((b) => b.map((s) => s.index)),
       state: NEW_JOB, status: '', error: '', needsPassword: false, profile: info.profile
     }
@@ -119,7 +126,8 @@ export class Jobs {
   async unlock(id: string, password: string): Promise<void> {
     const job = this.jobs.get(id)
     if (!job) throw new Error('This print job no longer exists.')
-    this.books.set(id, (await this.engine.open(this.bookFile(id), password)).id)
+    const { id: book } = await this.engine.open(this.bookFile(id), password)
+    this.books.set(id, Promise.resolve(book))
     this.passwords.set(id, password)
     job.view = { ...job.view, needsPassword: false, error: '' }
     this.notify(job.view)
@@ -136,7 +144,7 @@ export class Jobs {
     this.passwords.delete(id)
     const book = this.books.get(id)
     this.books.delete(id)
-    if (book) await this.engine.close(book)
+    if (book) await book.then((opened) => this.engine.close(opened), () => undefined)
     await this.saving
     await rm(join(this.folder, id), { recursive: true, force: true })
   }
@@ -145,13 +153,20 @@ export class Jobs {
     return join(this.folder, id, 'book.pdf')
   }
 
-  private async book(id: string): Promise<string> {
+  private book(id: string): Promise<string> {
     let book = this.books.get(id)
     if (!book) {
-      book = (await this.engine.open(this.bookFile(id), this.passwords.get(id))).id
+      book = this.engine.open(this.bookFile(id), this.passwords.get(id)).then((info) => info.id)
       this.books.set(id, book)
+      book.catch(() => this.books.delete(id))
     }
     return book
+  }
+
+  async side(id: string, sheet: number, face: Face, width: number): Promise<RawImage> {
+    const job = this.jobs.get(id)
+    if (!job) throw new Error('This print job no longer exists.')
+    return this.engine.on('side', await this.book(id), job.edits, job.view.settings, sheet, face, width)
   }
 
   private save(id: string): Promise<void> {

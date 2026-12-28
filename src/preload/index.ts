@@ -14,7 +14,7 @@ const listen = (channel: string) => (listener: (...args: never[]) => void): (() 
 }
 
 const channels: Channel[] = ['openDialog', 'openPath', 'closeBook', 'page', 'items', 'pages', 'side', 'printers', 'saveProfile', 'printTest',
-  'jobs', 'createJob', 'sendJob', 'cancelPrint', 'removeJob', 'unlockJob', 'showFiles',
+  'jobs', 'createJob', 'sendJob', 'cancelPrint', 'removeJob', 'jobSide', 'unlockJob', 'showFiles',
   'webShow', 'webHide', 'webGo', 'webBack', 'webPick', 'webRestore', 'webCapture', 'webRender', 'webClose']
 
 contextBridge.exposeInMainWorld('api', {

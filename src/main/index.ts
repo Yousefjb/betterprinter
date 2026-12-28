@@ -65,7 +65,7 @@ async function start(): Promise<void> {
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false))
   window = new BrowserWindow({
     width: 1280, height: 840, minWidth: 940, minHeight: 640, show: false, title: 'BetterPrinter', icon: devIcon,
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1d2023' : '#dfe2e4',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#1d2023' : '#dfe5e8',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false }
   })
   window.once('ready-to-show', () => window?.show())
@@ -114,6 +114,7 @@ async function start(): Promise<void> {
   handle('sendJob', (id: string, event: JobEvent) => jobs.send(id, event))
   handle('cancelPrint', (id: string) => jobs.cancel(id))
   handle('removeJob', (id: string) => jobs.remove(id))
+  handle('jobSide', (id: string, sheet: number, face: Face, width: number) => jobs.side(id, sheet, face, width))
   handle('unlockJob', (id: string, password: string) => jobs.unlock(id, password))
   handle('showFiles', () => shell.openPath(savedFiles()).then(() => undefined))
 

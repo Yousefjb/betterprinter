@@ -41,6 +41,15 @@ test('backs follow the printer profile', async () => {
   expect(flipped[0].ink.bottom).toBeLessThan(220)
 })
 
+test('page 1 is at the end of the paper that goes back in first', async () => {
+  const { id } = await engine.open(path('english'))
+  const file = join(folder, 'first-front.pdf')
+  await engine.write(id, noEdits(10), DEFAULT_SETTINGS, [0], 'front', UNTESTED_PROFILE, file)
+  // Page 1 shares this side with a blank page.
+  const ink = (await read(file)).withPage(0, (p) => inkBounds(p.renderAt(36))!)
+  expect(ink.bottom).toBeLessThan(220)
+})
+
 test('deleted and reordered pages', async () => {
   const { id } = await engine.open(path('english'))
   const file = join(folder, 'order.pdf')
@@ -55,14 +64,16 @@ test('a paragraph is one item', async () => {
   expect(text).toHaveLength(4)
 })
 
-test('test sheets show an arrow and the sheet number on both sides', async () => {
+test('test sheets have letters on the front, numbers on the back, and mark the edge that goes in first', async () => {
   const views = []
   for (const face of ['front', 'back'] as const) {
     const file = join(folder, `${face}.pdf`)
     await engine.writeTest(face, file)
     const doc = await read(file)
     expect(doc.pageCount).toBe(2)
-    expect(doc.withPage(1, (p) => p.textOf())).toContain(face === 'front' ? 'FRONT 2' : 'BACK 2')
+    const texts = [0, 1].map((n) => doc.withPage(n, (p) => p.textOf()))
+    expect(texts.map((t) => t.match(/\b[AB12]\b/)?.[0])).toEqual(face === 'front' ? ['A', 'B'] : ['1', '2'])
+    expect(texts.every((t) => t.includes('This edge goes back in first'))).toBe(face === 'front')
     views.push(doc.withPage(1, (p) => p.renderAt(40)))
   }
   await savePng('test-sheets', views)

@@ -9,8 +9,11 @@ export class Printers {
 
   private async profiles(): Promise<Record<string, PrinterProfile>> {
     const saved = (await readJson<Record<string, Partial<PrinterProfile>>>(this.file)) ?? {}
-    // Printers tested with an older version lack newer answers.
-    return Object.fromEntries(Object.entries(saved).map(([name, profile]) => [name, { ...UNTESTED_PROFILE, ...profile }]))
+    return Object.fromEntries(Object.entries(saved).map(([name, answers]) => {
+      const profile = { ...UNTESTED_PROFILE, edgeMarked: false, ...answers }
+      // Old answers only fit the edge that person happened to put in first. The app now names the edge, so it must be tested again.
+      return [name, { ...profile, tested: profile.tested && profile.edgeMarked }]
+    }))
   }
 
   async list(): Promise<Printer[]> {

@@ -1,71 +1,86 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
+import { learn, type TestAnswers } from '../core/printerTest'
 import type { Printer } from '../shared/api'
-import { UNTESTED_PROFILE, type PrinterProfile } from '../shared/types'
+import { UNTESTED_PROFILE } from '../shared/types'
+import { PrinterDrawing, TestSheet } from './Drawings'
 import { FlipGuide } from './FlipGuide'
 
-type Step = 'start' | 'flip' | 'stack' | 'arrow' | 'number' | 'again'
+type Step = 'start' | 'flip' | 'number' | 'letter'
 
-/** Learns how a printer handles a flipped stack, from two test sheets and three questions. */
+/** Learns how a printer handles a flipped stack, from two test sheets and two questions. */
 export function PrinterTest({ printer, onDone, onCancel }: { printer: Printer; onDone: () => void; onCancel: () => void }) {
   const [step, setStep] = useState<Step>('start')
-  const [profile, setProfile] = useState<PrinterProfile>({ ...UNTESTED_PROFILE, turnOver: true })
+  const [turnOver, setTurnOver] = useState(true)
+  const [again, setAgain] = useState(false)
+  const [number, setNumber] = useState<1 | 2>(1)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const print = async (face: 'front' | 'back', then: Step): Promise<void> => {
+  const attempt = async (action: () => Promise<void>): Promise<void> => {
     setBusy(true)
     setError('')
     try {
-      await window.api.printTest(printer.name, face)
-      setStep(then)
+      await action()
     } catch (e) {
       setError((e as Error).message)
     } finally {
       setBusy(false)
     }
   }
-  const save = async (change: Partial<PrinterProfile>): Promise<void> => {
-    await window.api.saveProfile(printer.name, { ...profile, ...change, tested: true })
+  const print = (face: 'front' | 'back', then: Step): void => void attempt(async () => {
+    await window.api.printTest(printer.name, face)
+    setStep(then)
+  })
+  const save = (letter: TestAnswers['letter'], upright: boolean): void => void attempt(async () => {
+    await window.api.saveProfile(printer.name, { ...UNTESTED_PROFILE, ...learn({ number, letter, upright }), turnOver, tested: true })
     onDone()
-  }
+  })
+  const chooseNumber = (chosen: 1 | 2): void => { setNumber(chosen); setStep('letter') }
+  const restart = (): void => { setAgain(false); setStep('start') }
+  const answer = (picture: ReactNode, text: string, choose: () => void): ReactNode => <button key={text} disabled={busy} onClick={choose}>{picture}<span>{text}</span></button>
 
   return (
-    <section className="guide" aria-label="Printer test">
-      <h1>Test {printer.label}</h1>
+    <main className="test">
+      <header>
+        <p className="muted">{printer.label}{step === 'number' ? ', question 1 of 2' : step === 'letter' ? ', question 2 of 2' : ''}</p>
+        {step === 'start' && <>
+          <h1>{again ? 'Test once more' : 'Test your printer'}</h1>
+          <p className="lead">{again
+            ? 'Your printer prints on the side that faces you, so the sheets must not be turned over. Put 2 new sheets of A4 in the printer.'
+            : 'Printers feed paper in different ways. This shows the app how yours works. Put 2 sheets of plain A4 in the printer.'}</p>
+        </>}
+        {step === 'flip' && <h1>Put the 2 sheets back in</h1>}
+        {step === 'number' && <>
+          <h1>Which number is on top?</h1>
+          <p className="lead">Pick up both sheets together, without mixing them. Turn them so you see a number.</p>
+        </>}
+        {step === 'letter' && <>
+          <h1>What is on the other side?</h1>
+          <p className="lead">Hold the top sheet with its number the right way up. Turn it over sideways, like a page in a book.</p>
+        </>}
+      </header>
       {error && <p className="notice bad" role="alert">{error}</p>}
-      {(step === 'start' || step === 'again') && <>
-        {step === 'again'
-          ? <p>Your printer prints on the side that faces you, so the stack must not be turned over. Test once more with 2 new sheets.</p>
-          : <p>Printers feed paper in different ways. This test uses 2 sheets of plain A4 and shows the app how yours works. You only do it once.</p>}
-        <div className="row"><button className="primary" disabled={busy} onClick={() => void print('front', 'flip')}>{busy ? 'Printing…' : 'Print 2 test fronts'}</button><button className="quiet" onClick={onCancel}>Cancel</button></div>
-      </>}
-      {step === 'flip' && <>
-        <h2>Put the 2 sheets back</h2>
-        <FlipGuide profile={profile} />
-        <div className="row"><button className="primary" disabled={busy} onClick={() => void print('back', 'stack')}>{busy ? 'Printing…' : 'Print 2 test backs'}</button><button className="quiet" onClick={onCancel}>Cancel</button></div>
-      </>}
-      {step === 'stack' && <>
-        <h2>Pick up both sheets together and keep them in the same order. Turn the pair so the BACK sides face you. Which one is on top?</h2>
-        <div className="answers">
-          <button onClick={() => { setProfile({ ...profile, reverseStack: true }); setStep('arrow') }}><b>BACK 1</b></button>
-          <button onClick={() => { setProfile({ ...profile, reverseStack: false }); setStep('arrow') }}><b>BACK 2</b></button>
-          <button onClick={() => { setProfile({ ...profile, turnOver: !profile.turnOver }); setStep('again') }}><b className="arrow">✕</b>FRONT and BACK are on the same side. The other side is empty.</button>
-        </div>
-      </>}
-      {step === 'arrow' && <>
-        <h2>Hold the sheet marked FRONT 1 with its arrow pointing up. Turn it over sideways, like a page in a book. Where does the arrow on the back point?</h2>
-        <div className="answers">
-          <button onClick={() => { setProfile({ ...profile, flipBacks: true }); setStep('number') }}><b className="arrow">⇧</b>Up</button>
-          <button onClick={() => { setProfile({ ...profile, flipBacks: false }); setStep('number') }}><b className="arrow">⇩</b>Down</button>
-        </div>
-      </>}
-      {step === 'number' && <>
-        <h2>What is written on the back of the sheet marked FRONT 1?</h2>
-        <div className="answers">
-          <button onClick={() => void save({ reverseBacks: false })}><b>BACK 1</b></button>
-          <button onClick={() => void save({ reverseBacks: true })}><b>BACK 2</b></button>
-        </div>
-      </>}
-    </section>
+      {step === 'start' && <div className="test-start"><PrinterDrawing paper="in" /></div>}
+      {step === 'flip' && <FlipGuide profile={{ ...UNTESTED_PROFILE, turnOver }} count={2} sheet={<TestSheet mark="A" down />}
+        look="They have a black strip and a letter, A or B. Keep them in the order they came out." edge="The black strip goes in first." />}
+      {step === 'number' && <div className="answers stacked">
+        {answer(<TestSheet mark="1" />, 'Number 1', () => chooseNumber(1))}
+        {answer(<TestSheet mark="2" />, 'Number 2', () => chooseNumber(2))}
+        {answer(<TestSheet mark="A" over="1" />, 'A letter and a number on the same side', () => { setTurnOver(!turnOver); setAgain(true); setStep('start') })}
+      </div>}
+      {step === 'letter' && <div className="answers">
+        {(['A', 'B'] as const).flatMap((letter) => [
+          answer(<TestSheet mark={letter} />, letter, () => save(letter, true)),
+          answer(<TestSheet mark={letter} down />, `${letter}, upside down`, () => save(letter, false))
+        ])}
+      </div>}
+      <footer>
+        {step === 'start' && <button className="primary large" disabled={busy} onClick={() => print('front', 'flip')}>{busy ? 'Printing…' : 'Print the first side'}</button>}
+        {step === 'flip' && <button className="primary large" disabled={busy} onClick={() => print('back', 'number')}>{busy ? 'Printing…' : 'The sheets are in, print the second side'}</button>}
+        {step === 'number' && <button className="quiet" onClick={restart}>Print the sheets again</button>}
+        {step === 'letter' && <button className="quiet" onClick={() => setStep('number')}>Back to question 1</button>}
+        <button className="quiet" onClick={onCancel}>Stop the test</button>
+      </footer>
+    </main>
   )
 }

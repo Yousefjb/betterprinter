@@ -17,5 +17,3 @@ export function useBookPages(book: BookInfo | null, edits: BookEdits, settings: 
   if (!formatted) return plain
   return counted && (counted.edits === edits || counted.edits.order === edits.order) ? counted.pages : plain
 }
-
-export const pageLabel = ({ source, part }: BookPage): string => (part ? `${source + 1} (${part + 1})` : String(source + 1))

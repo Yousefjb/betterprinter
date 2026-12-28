@@ -77,6 +77,11 @@ export function printOrder<T>(sheets: T[], face: 'front' | 'back', printer: { re
   return reversed ? sheets.toReversed() : sheets
 }
 
+/** The stack after its fronts are printed, from top to bottom, with the printed side facing you. */
+export function printedStack<T>(sheets: T[], printer: { reverseBacks: boolean }): T[] {
+  return printer.reverseBacks ? sheets : sheets.toReversed()
+}
+
 /** Splits the job into print-flip-print rounds. A folded group is never split across two rounds. */
 export function batches(sheets: Sheet[], binding: Binding, maxSheets: number): Sheet[][] {
   const limit = Math.max(1, Math.floor(maxSheets))

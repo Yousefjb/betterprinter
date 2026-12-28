@@ -87,7 +87,7 @@ export interface PrinterInfo {
   virtual: boolean
 }
 
-/** How one printer handles a flipped stack, learned from the test sheets. */
+/** How one printer handles a flipped stack, learned from the test sheets. `core/printerTest.ts` turns the answers into these. */
 export interface PrinterProfile {
   /** Backs must be turned upside down to line up with the fronts. */
   flipBacks: boolean
@@ -95,12 +95,14 @@ export interface PrinterProfile {
   reverseBacks: boolean
   /** Backs must be sent last sheet first, or the finished stack comes out in the wrong order to fold. */
   reverseStack: boolean
-  /** The stack must be turned over before it goes back in. */
+  /** The empty side must face you when the stack goes back in. Otherwise the printed side must. */
   turnOver: boolean
+  /** The test sheets marked the edge that goes back in first. The first version of the test left that to the person. */
+  edgeMarked: boolean
   tested: boolean
 }
 
-export const UNTESTED_PROFILE: PrinterProfile = { flipBacks: true, reverseBacks: false, reverseStack: false, turnOver: true, tested: false }
+export const UNTESTED_PROFILE: PrinterProfile = { flipBacks: true, reverseBacks: false, reverseStack: false, turnOver: true, edgeMarked: true, tested: false }
 
 export const DEFAULT_SETTINGS: BookSettings = {
   binding: 'booklet', direction: 'ltr', blanks: 'end', sheetsPerGroup: 'auto',

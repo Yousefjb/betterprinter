@@ -1,3 +1,6 @@
+/** What people call a page of the finished book. Enlarged text can turn one page into several parts. */
+export const pageLabel = ({ source, part }: { source: number; part: number }): string => (part ? `${source + 1} (${part + 1})` : String(source + 1))
+
 /** Reads page lists such as "1-20, 35". Returns page indexes from 0, or null when the text is not valid. */
 export function parsePages(text: string, pageCount: number): number[] | null {
   // Arabic and Persian keyboards type their own digits.

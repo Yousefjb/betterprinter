@@ -1,4 +1,4 @@
-import { readFile, readdir } from 'node:fs/promises'
+import { readFile, readdir, writeFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -16,15 +16,17 @@ test('a 10-page English book from file to finished job', async ({ bp }) => {
   await expect(page.locator('.sheets canvas[data-ready]')).toHaveCount(6)
   await bp.shot('layout')
 
-  await page.getByRole('button', { name: 'Print', exact: true }).click()
+  await bp.print()
+  await expect(page.getByRole('heading', { name: 'Put 3 blank sheets in the printer' })).toBeVisible()
   await bp.shot('print-setup')
-  await page.getByLabel('Printer').selectOption({ label: 'Save as PDF files (no paper)' })
-  await page.getByRole('button', { name: 'Prepare print job' }).click()
-  await page.getByRole('button', { name: 'Print fronts' }).click()
+  await page.getByRole('button', { name: 'Print the fronts' }).click()
   await page.getByRole('button', { name: 'Yes, all good' }).click()
-  await page.waitForTimeout(300)
+  // Sheets come out with the first one at the bottom, so the last front is on top.
+  await expect(page.getByText('pages 8 and 5 are on top')).toBeVisible()
+  await expect(page.getByText('The page 5 end goes in first.')).toBeVisible()
+  await expect(page.locator('.flip canvas[data-ready]')).toHaveCount(2)
   await bp.shot('flip')
-  await page.getByRole('button', { name: 'The stack is in, print backs' }).click()
+  await page.getByRole('button', { name: 'The stack is in, print the backs' }).click()
   await page.getByRole('button', { name: 'Yes, finish' }).click()
   await expect(page.getByRole('heading', { name: 'All 3 sheets are saved' })).toBeVisible()
   await bp.shot('done')
@@ -45,24 +47,32 @@ test('an Arabic book opens right to left', async ({ bp }) => {
 
 test('stopping before the flip and coming back after a restart', async ({ bp }) => {
   await bp.open('english')
-  await bp.page.getByRole('button', { name: 'Print', exact: true }).click()
-  await bp.page.getByLabel('Printer').selectOption({ label: 'Save as PDF files (no paper)' })
-  await bp.page.getByRole('button', { name: 'Prepare print job' }).click()
-  await bp.page.getByRole('button', { name: 'Print fronts' }).click()
+  await bp.print()
+  await bp.page.getByRole('button', { name: 'Print the fronts' }).click()
   // A jammed sheet: only its front prints again.
   await bp.page.getByText('A sheet went wrong').click()
   await bp.page.getByRole('button', { name: 'Sheet 2' }).click()
   await bp.page.getByRole('button', { name: 'Print 1 sheet again' }).click()
   await bp.page.getByRole('button', { name: 'Yes, all good' }).click()
-  await expect(bp.page.getByRole('heading', { name: 'Flip the stack' })).toBeVisible()
+  await expect(bp.page.getByRole('heading', { name: 'Turn the stack over' })).toBeVisible()
   await bp.app.close()
 
   await bp.start()
-  await expect(bp.page.locator('.jobs')).toContainText('Fronts done, round 1 of 1')
+  await expect(bp.page.locator('.jobs')).toContainText('Next: turn the stack over')
   await bp.page.getByRole('button', { name: 'Continue' }).click()
-  await bp.page.getByRole('button', { name: 'The stack is in, print backs' }).click()
+  await expect(bp.page.locator('.flip canvas[data-ready]')).toHaveCount(2)
+  await bp.page.getByRole('button', { name: 'The stack is in, print the backs' }).click()
   await expect(bp.page.getByRole('heading', { name: 'Are the backs right too?' })).toBeVisible()
   expect(await bp.printed()).toHaveLength(3)
+
+  // Deleting asks first, because the paper is already half printed.
+  await bp.page.getByRole('button', { name: 'Stop and continue later' }).click()
+  await bp.page.getByRole('button', { name: 'Delete print job english' }).click()
+  await bp.page.getByRole('button', { name: 'Keep' }).click()
+  await expect(bp.page.getByRole('button', { name: 'Continue' })).toBeVisible()
+  await bp.page.getByRole('button', { name: 'Delete print job english' }).click()
+  await bp.page.getByRole('button', { name: 'Delete', exact: true }).click()
+  await expect(bp.page.locator('.jobs')).toHaveCount(0)
 })
 
 test('PDF: removing a picture closes the gap, undo, restore, erasing', async ({ bp }) => {
@@ -212,26 +222,54 @@ test('a new printer must be tested, and the answers are remembered', async ({ bp
   await page.emulateMedia({ colorScheme: 'dark' })
   await bp.open('code')
   await bp.shot('edit-dark')
-  await page.getByRole('button', { name: 'Print', exact: true }).click()
-  await page.getByLabel('Printer').selectOption({ label: 'Test printer' })
-  await expect(page.getByRole('button', { name: 'Prepare print job' })).toBeDisabled()
+  await bp.print('Test printer')
+  await expect(page.getByRole('button', { name: 'Print the fronts' })).toHaveCount(0)
   await page.getByRole('button', { name: 'Test printer' }).click()
-  await page.getByRole('button', { name: 'Print 2 test fronts' }).click()
-  await page.getByRole('button', { name: 'Print 2 test backs' }).click()
+  await page.getByRole('button', { name: 'Print the first side' }).click()
+  await page.getByRole('button', { name: /print the second side/ }).click()
   // Both sides landed on one side: the guide changes and the test starts over.
-  await page.getByRole('button', { name: /The other side is empty/ }).click()
-  await page.getByRole('button', { name: 'Print 2 test fronts' }).click()
-  await expect(page.getByText('Do not turn it over')).toBeVisible()
-  await page.getByRole('button', { name: 'Print 2 test backs' }).click()
-  await expect(page.getByRole('heading', { name: /Which one is on top/ })).toBeVisible()
+  await page.getByRole('button', { name: 'A letter and a number on the same side' }).click()
+  await page.getByRole('button', { name: 'Print the first side' }).click()
+  await expect(page.getByRole('heading', { name: 'Do not turn them over' })).toBeVisible()
+  await page.getByRole('button', { name: /print the second side/ }).click()
+  await expect(page.getByRole('heading', { name: 'Which number is on top?' })).toBeVisible()
   await bp.shot('printer-test')
-  await page.getByRole('button', { name: 'BACK 1' }).click()
-  await page.getByRole('button', { name: 'Down' }).click()
-  await page.getByRole('button', { name: 'BACK 2' }).click()
-  await expect(page.getByText('This printer has been tested.')).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Prepare print job' })).toBeEnabled()
+  await page.getByRole('button', { name: 'Number 1' }).click()
+  await page.getByRole('button', { name: 'B, upside down' }).click()
+  await expect(page.getByRole('button', { name: 'Print the fronts' })).toBeEnabled()
   const saved = await page.evaluate(async () => (await window.api.printers()).find((p) => p.name === 'test-printer')?.profile)
-  expect(saved).toEqual({ flipBacks: false, reverseBacks: true, reverseStack: true, turnOver: false, tested: true })
+  expect(saved).toEqual({ flipBacks: false, reverseBacks: true, reverseStack: true, turnOver: false, edgeMarked: true, tested: true })
+})
+
+test('a job stopped in an older version can be continued', async ({ bp }) => {
+  await bp.open('english')
+  await bp.print()
+  await bp.page.getByRole('button', { name: 'Print the fronts' }).click()
+  await bp.page.getByRole('button', { name: 'Yes, all good' }).click()
+  await expect(bp.page.getByText('The page 5 end goes in first.')).toBeVisible()
+  await bp.app.close()
+  const jobs = join(bp.folder, 'data', 'jobs')
+  const file = join(jobs, (await readdir(jobs))[0], 'job.json')
+  const { view, edits } = JSON.parse(await readFile(file, 'utf8'))
+  delete view.pageNames
+  delete view.profile.edgeMarked
+  await writeFile(file, JSON.stringify({ view, edits }))
+
+  await bp.start()
+  await bp.page.getByRole('button', { name: 'Continue' }).click()
+  await expect(bp.page.getByText('pages 8 and 5 are on top')).toBeVisible()
+  // Its fronts were printed for whichever edge the old test was done with.
+  await expect(bp.page.getByText('Use the same edge first as in your printer test.')).toBeVisible()
+})
+
+test('a printer tested before the sheets marked an edge must be tested again', async ({ bp }) => {
+  await bp.app.close()
+  await writeFile(join(bp.folder, 'data', 'printers.json'), JSON.stringify({ 'test-printer': { flipBacks: false, reverseBacks: false, turnOver: true, tested: true } }))
+  await bp.start()
+  await bp.open('english')
+  await bp.print('Test printer')
+  await expect(bp.page.getByText('The test is new.')).toBeVisible()
+  await expect(bp.page.getByRole('button', { name: 'Print the fronts' })).toHaveCount(0)
 })
 
 test('an article keeps the spacing of its web page, and page numbers can be added', async ({ bp }) => {
