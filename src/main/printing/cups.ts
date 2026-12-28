@@ -23,7 +23,8 @@ export function parseOptions(text: string): DriverOption[] {
 
 /** Print settings this printer understands. Unknown ones are left out because some drivers reject them. */
 export function jobOptions(options: DriverOption[], blackAndWhite: boolean): string[] {
-  const result = ['media=A4', 'sides=one-sided', 'print-scaling=none', 'number-up=1',
+  // Some drivers, such as Epson's, print the last page first by themselves. Only `printOrder` may decide the order.
+  const result = ['media=A4', 'sides=one-sided', 'print-scaling=none', 'number-up=1', 'outputorder=normal',
     `print-color-mode=${blackAndWhite ? 'monochrome' : 'color'}`]
   const find = (key: string): DriverOption | undefined => options.find((o) => o.key === key)
   const pick = (key: string, wanted: string[]): void => {

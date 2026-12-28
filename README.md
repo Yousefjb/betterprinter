@@ -81,4 +81,5 @@ The first command raises the version number and tags it. The tag makes GitHub pu
 - To know which paragraph was clicked, a web book is also printed with every block outlined in its own colour (`webPositions.ts`).
 - PDFium drops colour changes inside grouped objects when saving. `PdfPage.ungroup` moves objects out of groups first.
 - PDFium reports gradients as plain white. `inkSaver.ts` looks at the drawn page to tell them apart.
+- macOS prints the last page first on printers that ask for it, such as Epson's. `cups.ts` turns that off, so that `printOrder` alone decides the order, from what the printer test learned.
 - After cleaning a page, `keepsContent` checks that nothing vanished. If something did, the page prints as a 360 dpi picture instead.

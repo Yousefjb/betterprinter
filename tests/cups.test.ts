@@ -12,6 +12,11 @@ test('Epson L3250: black ink only, blank sides kept, never scaled', () => {
   expect(jobOptions(parseOptions(EPSON), false).join(' ')).not.toMatch(/Mono|EPIJ_Ink_/)
 })
 
+test('sheets are printed first to last, even when the driver prefers the opposite', () => {
+  expect(jobOptions([], true)).toContain('outputorder=normal')
+  expect(jobOptions(parseOptions(EPSON), false)).toContain('outputorder=normal')
+})
+
 test('options a printer does not have are left out', () => {
   expect(jobOptions(parseOptions('Duplex/2-Sided: *None DuplexNoTumble'), true).join(' ')).not.toMatch(/ColorModel|EPIJ/)
 })
