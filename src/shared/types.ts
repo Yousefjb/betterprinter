@@ -1,7 +1,9 @@
 import type { BlankPlacement, Binding, Direction } from '../core/imposition'
 import type { Margins } from '../core/layout'
+import { NO_PAGE_NUMBERS, type PageNumbers } from '../core/pageNumbers'
 import type { Rect } from '../engine/geometry'
 import type { ObjectKind } from '../engine/pdfium'
+import type { BlockFormat, WebEdits } from '../core/format'
 
 /** What happens to one picture. "auto" inverts dark screenshots and keeps photos. */
 export type PictureMode = 'auto' | 'keep' | 'invert' | 'remove'
@@ -20,6 +22,12 @@ export interface BookEdits {
   /** Part of each page to keep. */
   crop: Record<number, Rect>
   removeAllPictures: boolean
+  /** New look of blocks on PDF pages, by page and by the first object of the block. */
+  formats: Record<number, Record<string, BlockFormat>>
+  /** Moves the rest of the page up when something is removed. */
+  closeGaps: boolean
+  /** Only for books made from a web page, which are laid out again instead. */
+  web?: WebEdits
 }
 
 export interface BookSettings {
@@ -29,6 +37,7 @@ export interface BookSettings {
   sheetsPerGroup: number | 'auto'
   margins: Margins
   trimMargins: boolean
+  pageNumbers: PageNumbers
   /** Black and white printing. The ink saver only runs when this is on. */
   blackAndWhite: boolean
   inkSaver: boolean
@@ -41,12 +50,29 @@ export interface BookInfo {
   pageCount: number
   sizes: { width: number; height: number }[]
   direction: Direction
+  /** Set when the book was made from a web page. */
+  web?: WebBookInfo
+}
+
+export interface WebBlock { id: string; tag: string; text: string }
+export interface WebBookInfo {
+  source: string
+  blocks: WebBlock[]
+  /** One mark per page. Pages with equal marks look the same. */
+  marks: string[]
 }
 
 export interface PageItem {
   /** Objects that make up the item. A paragraph is made of many. */
   ids: string[]
   kind: ObjectKind
+  /** First words of a text block. */
+  text: string
+  /** Block of the web page this belongs to, for books made from the web. */
+  block?: string
+  /** Which of the printed pages it is on. Enlarged text can fill more than one. */
+  part: number
+  removed: boolean
   /** In displayed page coordinates, with the origin at the bottom left. */
   rect: Rect
   /** True for a picture that covers the page, as in a scanned book. */
@@ -76,15 +102,18 @@ export const UNTESTED_PROFILE: PrinterProfile = { flipBacks: true, reverseBacks:
 
 export const DEFAULT_SETTINGS: BookSettings = {
   binding: 'booklet', direction: 'ltr', blanks: 'end', sheetsPerGroup: 'auto',
-  margins: { outerMm: 8, spineMm: 12 }, trimMargins: true, blackAndWhite: true, inkSaver: true
+  margins: { outerMm: 8, spineMm: 12 }, trimMargins: true, pageNumbers: NO_PAGE_NUMBERS, blackAndWhite: true, inkSaver: true
 }
 
 export const noEdits = (pageCount: number): BookEdits => ({
   order: Array.from({ length: pageCount }, (_, i) => i),
-  removed: {}, erased: {}, pictures: {}, pageInk: {}, crop: {}, removeAllPictures: false
+  removed: {}, erased: {}, pictures: {}, pageInk: {}, crop: {}, removeAllPictures: false, formats: {}, closeGaps: true
 })
 
 export interface RawImage { width: number; height: number; /** RGBA */ data: Uint8Array }
 
 /** How a page was cleaned: not at all, by recolouring its objects, or as one picture. */
 export type Method = 'original' | 'objects' | 'picture'
+
+/** One page of the finished book: a page of the file, or a later part of it when its text was enlarged. */
+export interface BookPage { source: number; part: number }

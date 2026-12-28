@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { batches, impose } from '../core/imposition'
 import { NEW_JOB, next, resume, sheetsToPrint, type JobEvent } from '../core/job'
 import type { JobView, NewJob } from '../shared/api'
-import type { BookEdits } from '../shared/types'
+import { DEFAULT_SETTINGS, noEdits, type BookEdits } from '../shared/types'
 import type { EngineClient } from './engineClient'
 import type { Printers } from './printing/printers'
 import { readJson, writeJson } from './store'
@@ -32,7 +32,9 @@ export class Jobs {
     for (const id of await readdir(this.folder)) {
       const job = await readJson<Job>(join(this.folder, id, 'job.json'))
       if (!job) continue
-      job.view = { ...job.view, state: resume(job.view.state), status: '', error: '', needsPassword: false }
+      // Jobs saved by an older version lack newer settings.
+      job.view = { ...job.view, settings: { ...DEFAULT_SETTINGS, ...job.view.settings }, state: resume(job.view.state), status: '', error: '', needsPassword: false }
+      job.edits = { ...noEdits(0), ...job.edits }
       this.jobs.set(id, job)
     }
   }
@@ -44,7 +46,8 @@ export class Jobs {
   async create({ bookId, edits, settings, printer, sheetsPerRound }: NewJob, title: string): Promise<JobView> {
     const info = (await this.printers.list()).find((p) => p.name === printer)
     if (!info) throw new Error('This printer is no longer available. Check that it is on and connected.')
-    const sheets = impose(edits.order.length, settings)
+    const pages = await this.engine.on('pages', bookId, edits, settings)
+    const sheets = impose(pages.length, settings)
     if (!sheets.length) throw new Error('There are no pages to print.')
     const id = randomUUID()
     await mkdir(join(this.folder, id), { recursive: true })

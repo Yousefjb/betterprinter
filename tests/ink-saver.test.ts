@@ -1,8 +1,11 @@
 import { beforeAll, expect, test } from 'vitest'
 import { Pdfium, type Bitmap, type PdfDocument } from '../src/engine/pdfium'
-import { pageItems, preparePage } from '../src/engine/prepare'
+import { findItems, preparePage } from '../src/engine/prepare'
 import { noEdits, type BookEdits } from '../src/shared/types'
+import type { PdfPage } from '../src/engine/pdfium'
 import { difference, inkUse, luminance, sample, savePng } from './helpers'
+
+const pageItems = (page: PdfPage) => findItems(page).items
 
 let lib: Pdfium
 beforeAll(async () => { lib = await Pdfium.load() })
@@ -11,7 +14,7 @@ const BW = { blackAndWhite: true, inkSaver: true }
 async function run(name: string, page = 0, change: (doc: PdfDocument) => Partial<BookEdits> = () => ({})) {
   const doc = lib.open(await sample(name))
   const before = doc.withPage(page, (p) => p.renderAt(100))
-  const prepared = preparePage(lib, doc, page, { ...noEdits(doc.pageCount), ...change(doc) }, BW)
+  const prepared = await preparePage(lib, doc, page, { ...noEdits(doc.pageCount), ...change(doc) }, BW)
   // Reading the saved file back proves the changes really reach the printer.
   const after = lib.open(prepared.doc.save()).withPage(0, (p) => p.renderAt(100))
   await savePng(`ink-${name}-${page + 1}`, [before, after], 2)
@@ -80,7 +83,7 @@ test.each(['english', 'arabic'])('%s text pages do not change', async (name) => 
 test('colour printing leaves the page as it is', async () => {
   const doc = lib.open(await sample('code'))
   const before = doc.withPage(0, (p) => p.renderAt(80))
-  const { doc: out, method } = preparePage(lib, doc, 0, noEdits(2), { blackAndWhite: false, inkSaver: true })
+  const { doc: out, method } = await preparePage(lib, doc, 0, noEdits(2), { blackAndWhite: false, inkSaver: true })
   expect(method).toBe('original')
   expect(difference(before, out.withPage(0, (p) => p.renderAt(80)))).toBe(0)
 })
@@ -89,19 +92,19 @@ test('edits: remove a picture, remove all pictures, erase an area, crop', async 
   const doc = lib.open(await sample('images'))
   const items = doc.withPage(0, pageItems)
   const images = items.filter((i) => i.kind === 'image')
-  const count = (edits: Partial<BookEdits>, name = 'images') => {
-    const out = preparePage(lib, name === 'images' ? doc : scan, 0, { ...noEdits(1), ...edits }, BW).doc
+  const count = async (edits: Partial<BookEdits>, name = 'images') => {
+    const out = (await preparePage(lib, name === 'images' ? doc : scan, 0, { ...noEdits(1), closeGaps: false, ...edits }, BW)).doc
     return lib.open(out.save()).withPage(0, (p) => ({ images: pageItems(p).filter((i) => i.kind === 'image').length, width: p.width, height: p.height, view: p.renderAt(72) }))
   }
   const scan = lib.open(await sample('scanned'))
-  expect(count({ removed: { 0: images[0].ids } }).images).toBe(1)
-  expect(count({ removeAllPictures: true }).images).toBe(0)
-  expect(count({ removeAllPictures: true, pictures: { 0: { [images[0].ids[0]]: 'keep' } } }).images).toBe(1)
+  expect((await count({ removed: { 0: images[0].ids } })).images).toBe(1)
+  expect((await count({ removeAllPictures: true })).images).toBe(0)
+  expect((await count({ removeAllPictures: true, pictures: { 0: { [images[0].ids[0]]: 'keep' } } })).images).toBe(1)
   // Removing every picture from a scan would leave empty pages.
-  expect(count({ removeAllPictures: true }, 'scan').images).toBe(1)
-  const erased = count({ erased: { 0: [{ left: 0, bottom: 0, right: 595, top: 842 }] } })
+  expect((await count({ removeAllPictures: true }, 'scan')).images).toBe(1)
+  const erased = await count({ erased: { 0: [{ left: 0, bottom: 0, right: 595, top: 842 }] } })
   expect(inkUse(erased.view)).toBe(0)
-  const cropped = count({ crop: { 0: { left: 50, bottom: 300, right: 450, top: 800 } } })
+  const cropped = await count({ crop: { 0: { left: 50, bottom: 300, right: 450, top: 800 } } })
   expect([Math.round(cropped.width), Math.round(cropped.height)]).toEqual([400, 500])
 })
 
@@ -113,7 +116,7 @@ test('text that would vanish sends the page to the image method', async () => {
     for (const o of p.objects()) if (o.kind === 'path') p.setFill(o, { r: 0, g: 0, b: 0, a: 80 })
     p.commit()
   })
-  const out = preparePage(lib, doc, 1, noEdits(2), BW)
+  const out = await preparePage(lib, doc, 1, noEdits(2), BW)
   expect(share(out.doc.withPage(0, (p) => p.renderAt(80)), (l) => l < 110)).toBeGreaterThan(0.01)
 })
 
@@ -134,7 +137,7 @@ test('white lettering stored as one shape on a dark box turns dark', async () =>
       api.FPDFPage_InsertObject(page.handle, path)
     }
   })
-  const out = preparePage(lib, lib.open(doc.save()), 0, noEdits(1), BW)
+  const out = await preparePage(lib, lib.open(doc.save()), 0, noEdits(1), BW)
   expect(out.method).toBe('objects')
   const view = out.doc.withPage(0, (p) => p.render(595, 842))
   const at = (x: number, y: number) => luminance(view, (842 - y) * 595 + x)
@@ -168,7 +171,7 @@ test('logos stay solid while dark bars behind text are cleared', async () => {
     api.FPDFPageObj_Transform(text, 1, 0, 0, 1, 70, 507)
     api.FPDFPage_InsertObject(page.handle, text)
   })
-  const out = preparePage(lib, lib.open(doc.save()), 0, noEdits(1), BW)
+  const out = await preparePage(lib, lib.open(doc.save()), 0, noEdits(1), BW)
   expect(out.method).toBe('objects')
   const view = out.doc.withPage(0, (p) => p.render(595, 842))
   const at = (x: number, y: number) => luminance(view, (842 - y) * 595 + x)

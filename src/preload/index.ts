@@ -13,9 +13,9 @@ const listen = (channel: string) => (listener: (...args: never[]) => void): (() 
   return () => { ipcRenderer.off(channel, handler) }
 }
 
-const channels: Channel[] = ['openDialog', 'openPath', 'closeBook', 'page', 'items', 'side', 'printers', 'saveProfile', 'printTest',
+const channels: Channel[] = ['openDialog', 'openPath', 'closeBook', 'page', 'items', 'pages', 'side', 'printers', 'saveProfile', 'printTest',
   'jobs', 'createJob', 'sendJob', 'cancelPrint', 'removeJob', 'unlockJob', 'showFiles',
-  'webShow', 'webHide', 'webGo', 'webBack', 'webPick', 'webRestore', 'webCapture']
+  'webShow', 'webHide', 'webGo', 'webBack', 'webPick', 'webRestore', 'webCapture', 'webRender', 'webClose']
 
 contextBridge.exposeInMainWorld('api', {
   ...Object.fromEntries(channels.map((c) => [c, call(c)])),

@@ -5,6 +5,7 @@ import { formatPages } from '../../core/pageList'
 import type { JobView, Printer } from '../../shared/api'
 import { FlipGuide } from '../FlipGuide'
 import { PrinterTest } from '../PrinterTest'
+import { useBookPages } from '../bookPages'
 import { attempt, useApp } from '../store'
 
 const sheetsText = (n: number): string => `${n} ${n === 1 ? 'sheet' : 'sheets'}`
@@ -30,7 +31,8 @@ function Setup() {
   }), [])
   useEffect(load, [load])
 
-  const sheets = useMemo(() => impose(edits.order.length, settings), [edits.order, settings])
+  const pages = useBookPages(book, edits, settings)
+  const sheets = useMemo(() => impose(pages.length, settings), [pages, settings])
   const rounds = useMemo(() => batches(sheets, settings.binding, perRound), [sheets, settings.binding, perRound])
   const printer = printers?.find((p) => p.name === name)
   if (!book) return null

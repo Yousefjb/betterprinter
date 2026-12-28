@@ -1,4 +1,4 @@
-// Builds the sample PDFs used by the tests. Run with: npx electron scripts/make-samples.mjs
+// Builds the sample PDFs used by the tests. Run with: npx electron scripts/make-samples.mjs [name ...]
 import { app, BrowserWindow } from 'electron'
 import { mkdir, writeFile } from 'node:fs/promises'
 import { join, dirname } from 'node:path'
@@ -45,6 +45,11 @@ const samples = {
     '.g{background:linear-gradient(90deg,#0b1026,#3a1c71);color:#fff;padding:30pt;font-size:18pt}')
 }
 
+samples.framed = page(`<section class="frame"><h1><u>Framed page</u></h1><p>${EN.repeat(2)}</p>${photo}<p>First after. ${EN}</p>
+<div class="box"><p>Box one. ${EN}</p><p>Box two. ${EN}</p><p>Box three. ${EN}</p></div><p>Last on page. ${EN}</p></section>`,
+  `section.frame{height:280mm;margin:8mm 10mm 0;padding:10mm 12mm;border:0 solid #000;border-width:0 3px;background:#fff}
+   canvas{height:60mm} .box{background:#eef1f3;border:1px solid #8a949b;padding:4mm 6mm} .box p{margin:3mm 0}`)
+
 async function render(html, options = {}) {
   const win = new BrowserWindow({ show: false, width: 900, height: 1273, webPreferences: { offscreen: true } })
   await win.loadURL('data:text/html;charset=utf-8;base64,' + Buffer.from(html).toString('base64'))
@@ -64,6 +69,8 @@ app.whenReady().then(async () => {
     const jpeg = await render(samples.code.replace('<section class="dark">', '<section hidden>'), { image: true })
     await save('scanned', page(`<section style="padding:0"><img src="data:image/jpeg;base64,${jpeg}" style="width:210mm;height:296mm"></section>`))
   }
-  await Promise.all([...Object.entries(samples).map(([name, html]) => save(name, html)), scan()])
+  const wanted = process.argv.slice(2).filter((name) => /^[a-z]+$/.test(name))
+  const chosen = (name) => !wanted.length || wanted.includes(name)
+  await Promise.all([...Object.entries(samples).filter(([name]) => chosen(name)).map(([name, html]) => save(name, html)), ...(chosen('scanned') ? [scan()] : [])])
   app.quit()
 }).catch((error) => { console.error(error); app.exit(1) })

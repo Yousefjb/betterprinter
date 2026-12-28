@@ -25,14 +25,18 @@ export function spineSide(binding: Binding, direction: Direction, face: Face, ha
   return (face === 'front') === (direction === 'ltr') ? 'left' : 'right'
 }
 
-export function printableArea(half: Half, spine: Half, margins: Margins): Rect {
+/** Strip kept free under the text for the page number, so the two never overlap. */
+export const NUMBER_STRIP = mm(5.5)
+export const NUMBER_SIZE = 9
+
+export function printableArea(half: Half, spine: Half, margins: Margins, numbered = false): Rect {
   const x = half === 'left' ? 0 : SPREAD.width / 2
   const outer = mm(margins.outerMm)
   const inner = mm(margins.spineMm)
   return {
     left: x + (spine === 'left' ? inner : outer),
     right: x + SPREAD.width / 2 - (spine === 'right' ? inner : outer),
-    bottom: outer,
+    bottom: outer + (numbered ? NUMBER_STRIP : 0),
     top: SPREAD.height - outer
   }
 }

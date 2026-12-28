@@ -1,15 +1,14 @@
 import readability from '@mozilla/readability/Readability.js?raw'
 import { BrowserWindow, WebContentsView, session, type Session, type WebContents } from 'electron'
-import { mkdir, writeFile } from 'node:fs/promises'
+import { writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import type { Area, WebState } from '../shared/api'
+import type { WebBooks } from './webBook'
 
 /** Our scripts run apart from the page's own, so a page can neither see nor change them. */
 const PRIVATE_WORLD = 990
-const PARTITION = 'persist:web'
-/** Half an A4 sheet, in inches. */
-const A5 = { width: 148 / 25.4, height: 210 / 25.4 }
+export const PARTITION = 'persist:web'
 
 const PICKER = `(() => {
   if (window.__bp) return
@@ -56,37 +55,130 @@ const SETTLE = `(async () => {
   }
 })()`
 
+/** Main text size of a printed article, in points. Distances from the web page are scaled to it. */
+const TEXT_SIZE = 11.5
+
+/**
+ * Measures the page as it looks on screen: the gap above each block, how far lists are indented, and
+ * the line spacing. The article extractor drops the site's styling, and sites space things in too many
+ * ways (margins, gaps, one list per bullet) to rebuild it from the page's code.
+ */
+const MEASURE = `(copy) => {
+  const live = [...document.body.querySelectorAll('*')], copied = [...copy.body.querySelectorAll('*')]
+  const BLOCK = 'p,li,h1,h2,h3,h4,h5,h6,pre,blockquote,figure,table,hr,dt,dd,div'
+  const ownText = (e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.data.trim())
+  const isLeaf = (e) => e.matches(BLOCK) && !(e.matches('div') && !ownText(e))
+    && (e.matches('pre,table,figure,hr') || (e.textContent.trim() && ![...e.querySelectorAll(BLOCK)].some((c) => c.textContent.trim())))
+    && !e.parentElement.closest('pre,table,figure')
+  const most = (values) => {
+    const counts = new Map()
+    for (const [value, weight] of values) counts.set(value, (counts.get(value) || 0) + weight)
+    return [...counts].sort((a, b) => b[1] - a[1])[0]?.[0]
+  }
+  const paragraphs = live.filter((e) => e.matches('p') && !e.closest('li') && e.textContent.trim().length > 40 && e.getClientRects().length)
+  if (!paragraphs.length) return
+  // Some sites set the size on spans inside the paragraph, so ask the element that holds the letters.
+  const holder = (e) => { const w = document.createTreeWalker(e, 4); while (w.nextNode()) if (w.currentNode.data.trim().length > 1) return w.currentNode.parentElement; return e }
+  const size = most(paragraphs.map((e) => [parseFloat(getComputedStyle(holder(e)).fontSize), e.textContent.length]))
+  if (!(size > 0)) return
+  const linesOf = (e) => { const range = document.createRange(); range.selectNodeContents(e); return new Set([...range.getClientRects()].filter((r) => r.height > size * 0.6).map((r) => Math.round(r.bottom / size / 0.8))).size }
+  const rtl = getComputedStyle(paragraphs[0]).direction === 'rtl'
+  const edge = (e) => { const r = e.getBoundingClientRect(); return Math.round(rtl ? -r.right : r.left) }
+  const margin = most(paragraphs.map((e) => [edge(e), e.textContent.length]))
+  const line = most(paragraphs.map((e) => [Math.round(e.getBoundingClientRect().height / Math.max(1, linesOf(e)) / size * 20) / 20, e.textContent.length]))
+  if (line) copy.body.dataset.bpLine = line
+  // A number or symbol that sits in the margin beside a paragraph, such as a footnote mark. It becomes
+  // part of that paragraph, or it would end up on a line of its own.
+  const labels = new Map()
+  live.forEach((e, i) => {
+    const text = e.textContent.trim()
+    if (!text || text.length > 12 || e.matches('li, sup, sub') || !copied[i]) return
+    const next = e.nextElementSibling
+    const target = next && (isLeaf(next) ? next : [...next.querySelectorAll(BLOCK)].find(isLeaf))
+    if (!target || target.textContent.trim().length <= text.length) return
+    const a = e.getBoundingClientRect(), b = target.getBoundingClientRect()
+    const beside = rtl ? a.left >= b.right - 2 : a.right <= b.left + 2
+    const sameLine = a.top < b.top + size * 1.5 && a.bottom > b.top
+    // Measured to the letters, because the space can be padding inside the paragraph as well.
+    if (a.width && beside && sameLine) labels.set(e, { target, hang: Math.abs(edge(holder(target)) - edge(e)) / size })
+  })
+  const moves = [...labels].map(([e, { target, hang }]) => [copied[live.indexOf(e)], copied[live.indexOf(target)], hang])
+  let above = null
+  live.forEach((e, i) => {
+    if (!copied[i] || copied[i].tagName !== e.tagName) return
+    if (e.matches('ul,ol') && !e.parentElement.closest('ul,ol')) {
+      const text = [...e.querySelectorAll('li')].find((l) => l.textContent.trim())
+      if (text) copied[i].dataset.bpIndent = (edge(text.querySelector('p') || text) - margin) / size
+      const marker = getComputedStyle(text || e).listStyleType
+      if (marker !== 'none') copied[i].dataset.bpMarker = marker
+    }
+    if (!isLeaf(e) || labels.has(e)) return
+    const r = e.getBoundingClientRect()
+    if (!r.height) return
+    // Blocks beside each other, such as columns, have no meaningful gap.
+    if (above !== null && r.top >= above - 1) copied[i].dataset.bpGap = (r.top - above) / size
+    above = r.bottom
+  })
+  for (const [label, target, hang] of moves) {
+    const span = copy.createElement('span')
+    span.dataset.bpLabel = '1'
+    span.append(...label.childNodes)
+    label.remove()
+    target.prepend(span)
+    target.dataset.bpHang = hang
+  }
+}`
+
 const ARTICLE = `(() => {
   const module = { exports: {} };
   ${readability}
   ;const copy = document.cloneNode(true)
+  ;(${MEASURE})(copy)
+  const line = Number(copy.body.dataset.bpLine) || null
   // Elements hidden with the picker must not come back in the article.
   copy.querySelectorAll('[style*="display: none"]').forEach((e) => e.remove())
   const found = new module.exports(copy, { keepClasses: false }).parse()
   if (!found) return null
+  const body = document.implementation.createHTMLDocument('').body
+  body.innerHTML = found.content
   // The title is printed on its own, so drop the same heading from the text.
-  const body = document.implementation.createHTMLDocument('')
-  body.body.innerHTML = found.content
   const heading = body.querySelector('h1, h2')
   if (heading && heading.textContent.trim() === (found.title || '').trim()) heading.remove()
-  found.content = body.body.innerHTML
+  const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
+  for (const e of body.querySelectorAll('[data-bp-gap]')) {
+    // An advert or picture that was left out would show up as a huge gap.
+    const gap = clamp(Number(e.dataset.bpGap), 0, e.matches('h1,h2,h3,h4,h5,h6') ? 2.6 : 1.6)
+    e.style.marginTop = (gap * ${TEXT_SIZE}).toFixed(1) + 'pt'
+  }
+  for (const e of body.querySelectorAll('[data-bp-indent]')) {
+    e.style.paddingInlineStart = (clamp(Number(e.dataset.bpIndent), 1.4, 7) * ${TEXT_SIZE}).toFixed(1) + 'pt'
+    if (/^[a-z-]+$/.test(e.dataset.bpMarker || '')) e.style.listStyleType = e.dataset.bpMarker
+  }
+  for (const e of body.querySelectorAll('[data-bp-hang]')) {
+    e.style.position = 'relative'
+    e.style.paddingInlineStart = (clamp(Number(e.dataset.bpHang), 1.2, 5) * ${TEXT_SIZE}).toFixed(1) + 'pt'
+  }
   const dir = found.dir || document.documentElement.dir || getComputedStyle(document.body).direction
-  return { title: found.title, byline: found.byline, content: found.content, lang: found.lang || document.documentElement.lang, dir }
+  return { title: found.title, byline: found.byline, content: body.innerHTML, lang: found.lang || document.documentElement.lang, dir, line: line && clamp(line, 1.3, 1.8) }
 })()`
 
-interface Article { title: string; byline: string | null; content: string; lang: string; dir: string }
+interface Article { title: string; byline: string | null; content: string; lang: string; dir: string; /** Line spacing of the page's own text. */ line: number | null }
 
 const escape = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)
 
-export function articleHtml({ title, byline, content, lang, dir }: Article): string {
+export function articleHtml({ title, byline, content, lang, dir, line }: Article): string {
   // Scripts are switched off in the window that shows this, and again here.
   return `<!doctype html><html lang="${escape(lang || 'en')}" dir="${dir === 'rtl' ? 'rtl' : 'ltr'}"><head><meta charset="utf-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src http: https: data:; style-src 'unsafe-inline'; font-src data:">
 <title>${escape(title)}</title><style>
-body { margin: 0; font: 11.5pt/1.55 Georgia, "Noto Naskh Arabic", "Geeza Pro", "Times New Roman", serif; color: #000; overflow-wrap: break-word }
-h1 { font-size: 19pt; line-height: 1.25 } h2 { font-size: 15pt } h3 { font-size: 12.5pt } h1, h2, h3, h4 { break-after: avoid }
-p, li { orphans: 2; widows: 2 } a { color: inherit } img, video, svg { max-width: 100%; height: auto; break-inside: avoid } figure { margin: 1em 0 }
-figcaption { font-size: 9.5pt } blockquote { margin: 1em 0; padding-inline-start: 1em; border-inline-start: 2px solid #999 }
+body { margin: 0; font: ${TEXT_SIZE}pt/${line ?? 1.55} Georgia, "Noto Naskh Arabic", "Geeza Pro", "Times New Roman", serif; color: #000; overflow-wrap: break-word }
+h1, h2, h3, h4, h5, h6 { margin: 1.1em 0 0; line-height: 1.25; break-after: avoid } h1 { font-size: 19pt } h2 { font-size: 15pt } h3 { font-size: 12.5pt }
+body > h1:first-child { margin: 0 0 .5em }
+p, li { orphans: 2; widows: 2 }
+/* Gaps measured on the web page are set on each block. These are for blocks that could not be measured. */
+p, pre, table, figure, blockquote { margin: .8em 0 0 } ul, ol, li, div, section { margin-block: 0 } li p { margin-top: .25em } [data-bp-label] { position: absolute; inset-inline-start: 0 } ul, ol { padding-inline-start: 1.6em }
+a { color: inherit } img, video, svg { max-width: 100%; height: auto; break-inside: avoid } figure { margin-inline: 0 }
+figcaption { font-size: 9.5pt } blockquote { padding-inline-start: 1em; border-inline-start: 2px solid #999 }
 pre { direction: ltr; text-align: left; white-space: pre-wrap; border: 1px solid #999; border-radius: 4px; padding: 8pt; font-size: 9pt }
 pre, code { font-family: Menlo, Consolas, "DejaVu Sans Mono", monospace } code { font-size: .88em } pre code { font-size: inherit }
 table { border-collapse: collapse; width: 100%; font-size: 9.5pt } td, th { border: 1px solid #999; padding: 3pt 5pt } iframe, button, form { display: none }
@@ -105,7 +197,7 @@ const fileName = (title: string): string => title.replace(/[\\/:*?"<>|\u0000-\u0
 /** Shows web pages inside the app and turns them into PDF books. */
 export class WebCapture {
   private view: WebContentsView | null = null
-  private readonly web: Session
+  readonly web: Session
   private state: WebState = { url: '', title: '', loading: false, error: '', picking: false, hidden: 0 }
 
   constructor(
@@ -195,40 +287,26 @@ export class WebCapture {
     await this.run('window.__bp.restore()')
   }
 
-  /** Makes an A5 PDF, so text prints at the size it was laid out instead of being shrunk from A4. */
-  async capture(mode: 'article' | 'page', textSize: number): Promise<string> {
+  /** Saves the page as it is now and returns the book made from it. */
+  async capture(mode: 'article' | 'page', books: WebBooks): Promise<string> {
     const web = this.contents()
     if (!/^https?:/i.test(web.getURL())) throw new Error('Open a web page first.')
     await this.pick(false)
-    const margins = { top: 0.4, bottom: 0.4, left: 0.4, right: 0.4 }
-    const scale = Math.min(1.6, Math.max(0.5, textSize))
-    await mkdir(this.folder, { recursive: true })
-    let pdf: Buffer
-    let title = web.getTitle()
     if (mode === 'article') {
       const article = await this.run<Article | null>(ARTICLE)
       if (!article) throw new Error('No article was found on this page. Choose “Full page” instead.')
-      title = article.title || title
-      const temporary = join(this.folder, 'article.html')
-      await writeFile(temporary, articleHtml({ ...article, title }))
-      const reader = new BrowserWindow({
-        show: false, width: 700, height: 900,
-        webPreferences: { session: this.web, sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false }
+      const title = article.title || web.getTitle()
+      return books.create(title, async (folder) => {
+        await writeFile(join(folder, 'page.html'), articleHtml({ ...article, title }))
+        return 'page.html'
       })
-      try {
-        await reader.loadFile(temporary)
-        pdf = await reader.webContents.printToPDF({ pageSize: A5, margins, scale, printBackground: true })
-      } finally {
-        reader.destroy()
-      }
-    } else {
-      await this.run(SETTLE)
-      await sleep(150)
-      // Laying out at A5 width makes most sites switch to their one-column phone design, which suits a book.
-      pdf = await web.printToPDF({ pageSize: A5, margins, scale: scale * 0.8, printBackground: true })
     }
-    const file = join(this.folder, `${fileName(title)}.pdf`)
-    await writeFile(file, pdf)
-    return file
+    await this.run(SETTLE)
+    await sleep(150)
+    // Printing at A5 width makes most sites switch to their one-column phone design, which suits a book.
+    return books.create(web.getTitle(), async (folder) => {
+      await web.savePage(join(folder, 'page.mhtml'), 'MHTML')
+      return 'page.mhtml'
+    })
   }
 }

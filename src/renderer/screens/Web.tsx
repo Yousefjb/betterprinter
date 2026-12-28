@@ -6,7 +6,6 @@ export function Web() {
   const frame = useRef<HTMLDivElement>(null)
   const [address, setAddress] = useState(web.url)
   const [mode, setMode] = useState<'article' | 'page'>('article')
-  const [size, setSize] = useState(1)
   const [busy, setBusy] = useState(false)
 
   useEffect(() => { if (web.url) setAddress(web.url) }, [web.url])
@@ -51,15 +50,10 @@ export function Web() {
             </div>
             {web.picking && <p className="muted">Click anything on the page to hide it.</p>}
           </fieldset>
-          <fieldset>
-            <legend>Text size</legend>
-            <select aria-label="Text size" value={size} onChange={(e) => setSize(Number(e.target.value))}>
-              <option value={0.85}>Small</option><option value={1}>Normal</option><option value={1.2}>Large</option><option value={1.4}>Extra large</option>
-            </select>
-          </fieldset>
+          <p className="muted">You choose the text size in the next step, where you see the finished pages change.</p>
           <button className="primary" disabled={busy || web.loading || !web.url} onClick={() => attempt(async () => {
             setBusy(true)
-            try { use(await window.api.webCapture(mode, size)) } finally { setBusy(false) }
+            try { use(await window.api.webCapture(mode)) } finally { setBusy(false) }
           })}>{busy ? 'Making the book…' : 'Make a book'}</button>
         </aside>
       </div>

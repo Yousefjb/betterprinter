@@ -10,6 +10,7 @@ export function Picture({ name, ratio, load, label }: { name: string; ratio: num
   const [visible, setVisible] = useState(false)
   const [width, setWidth] = useState(0)
   const [failed, setFailed] = useState('')
+  const [drawn, setDrawn] = useState('')
   const latest = useRef(load)
   latest.current = load
 
@@ -35,6 +36,7 @@ export function Picture({ name, ratio, load, label }: { name: string; ratio: num
         element.height = image.height
         element.getContext('2d')?.putImageData(new ImageData(new Uint8ClampedArray(image.data), image.width, image.height), 0, 0)
         element.dataset.ready = name
+        setDrawn(name)
         setFailed('')
       }, (error: Error) => { if (!stale) setFailed(error.message) })
     }, 60)
@@ -42,7 +44,7 @@ export function Picture({ name, ratio, load, label }: { name: string; ratio: num
   }, [visible, width, name])
 
   return (
-    <div className="picture" style={{ aspectRatio: ratio }}>
+    <div className={drawn && drawn !== name && visible ? 'picture stale' : 'picture'} style={{ aspectRatio: ratio }}>
       <canvas ref={canvas} role="img" aria-label={label} />
       {failed && <p className="picture-error">{failed}</p>}
     </div>

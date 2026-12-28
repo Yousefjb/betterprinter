@@ -2,8 +2,10 @@ import { useDeferredValue, useMemo } from 'react'
 import { AUTO_GROUP_SHEETS, MAX_SINGLE_STACK, impose, type BlankPlacement, type Side } from '../../core/imposition'
 import { SPREAD, type Face } from '../../core/layout'
 import { pageKey } from '../../core/pageKey'
+import type { PageNumbers } from '../../core/pageNumbers'
 import type { BookInfo } from '../../shared/types'
 import { Picture } from '../Picture'
+import { pageLabel, useBookPages } from '../bookPages'
 import { useApp } from '../store'
 
 const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`
@@ -11,13 +13,16 @@ const count = (n: number, one: string, many = `${one}s`): string => `${n} ${n ==
 export function Layout({ book }: { book: BookInfo }) {
   const { edits, settings, set, go, progress } = useApp()
   const steady = useDeferredValue(settings)
-  const sheets = useMemo(() => impose(edits.order.length, settings), [edits.order, settings])
-  const blanks = sheets.length * 4 - edits.order.length
+  const pages = useBookPages(book, edits, settings)
+  const sheets = useMemo(() => impose(pages.length, settings), [pages, settings])
+  const blanks = sheets.length * 4 - pages.length
   const groups = sheets.length ? sheets[sheets.length - 1].group + 1 : 0
   const booklet = settings.binding === 'booklet'
+  const numbers = settings.pageNumbers
+  const setNumbers = (change: Partial<PageNumbers>): void => set({ pageNumbers: { ...numbers, ...change } })
   // Any change to any page can move the shared margins, so the previews depend on all of them.
   const version = useMemo(() => edits.order.map((p) => pageKey(p, edits, steady)).join() + JSON.stringify(steady), [edits, steady])
-  const pageNumber = (n: number | null): string => (n === null ? 'blank' : String(edits.order[n] + 1))
+  const pageNumber = (n: number | null): string => (n === null ? 'blank' : pageLabel(pages[n]))
   const describe = ({ left, right }: Side): string => `${pageNumber(left)} | ${pageNumber(right)}`
 
   return (
@@ -61,11 +66,26 @@ export function Layout({ book }: { book: BookInfo }) {
             </label>
           ))}
         </fieldset>
+        <fieldset>
+          <legend>Page numbers</legend>
+          <select aria-label="Page numbers" value={numbers.position} onChange={(e) => setNumbers({ position: e.target.value as PageNumbers['position'] })}>
+            <option value="none">None</option>
+            <option value="center">Bottom centre</option>
+            <option value="outside">Bottom outside corner</option>
+          </select>
+          {numbers.position !== 'none' && <>
+            <label className="field">First number
+              <input type="number" min={1} max={9999} value={numbers.first} onChange={(e) => setNumbers({ first: Math.min(9999, Math.max(1, Math.floor(Number(e.target.value)) || 1)) })} />
+            </label>
+            <label className="switch"><input type="checkbox" checked={numbers.skipFirst} onChange={(e) => setNumbers({ skipFirst: e.target.checked })} />No number on the first page</label>
+            {settings.direction === 'rtl' && <label className="switch"><input type="checkbox" checked={numbers.arabicDigits} onChange={(e) => setNumbers({ arabicDigits: e.target.checked })} />Use Arabic digits (١٢٣)</label>}
+          </>}
+        </fieldset>
         <button className="primary" onClick={() => go('print')}>Continue to print</button>
       </aside>
       <section className="sheets">
         <p className="summary" role="status">
-          <strong>{count(edits.order.length, 'page')}</strong> on <strong>{count(sheets.length, 'sheet')} of A4</strong>
+          <strong>{count(pages.length, 'page')}</strong> on <strong>{count(sheets.length, 'sheet')} of A4</strong>
           {blanks > 0 && `, with ${count(blanks, 'blank page')}`}{booklet && groups > 1 && `, folded in ${groups} groups`}.
           {progress && <span className="muted"> Measuring page {progress[0]} of {progress[1]}…</span>}
         </p>

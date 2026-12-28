@@ -4,6 +4,8 @@ import type { BookEngine } from '../engine/book'
 import type { EngineMethod, EngineReply } from '../engine/host'
 import type { BookInfo } from '../shared/types'
 
+const OPEN_LIMIT = 8
+
 interface Waiting { resolve: (value: unknown) => void; reject: (error: Error) => void }
 
 /** Talks to the PDF process and starts a new one if it stops. */
@@ -12,7 +14,7 @@ export class EngineClient {
   private calls = 0
   private readonly waiting = new Map<number, Waiting>()
   /** Books to open again after a restart, with the numbers the new process gave them. */
-  private readonly opened = new Map<string, { path: string; password?: string; current: string }>()
+  private readonly opened = new Map<string, { path: string; password?: string; outlines?: string; current: string }>()
 
   constructor(private readonly onProgress: (done: number, total: number) => void) {}
 
@@ -44,10 +46,20 @@ export class EngineClient {
     })
   }
 
-  async open(path: string, password?: string): Promise<BookInfo> {
-    const info = await this.call<BookInfo>('open', path, password)
-    this.opened.set(info.id, { path, password, current: info.id })
+  async open(path: string, password?: string, outlines?: string): Promise<BookInfo> {
+    const info = await this.call<BookInfo>('open', path, password, outlines)
+    this.opened.set(info.id, { path, password, outlines, current: info.id })
+    this.rest(info.id)
     return info
+  }
+
+  /** Every edit of a web book makes a new PDF. Only the latest few stay in memory; undo opens older ones again. */
+  private rest(latest: string): void {
+    const live = [...this.opened].filter(([id, book]) => book.current && id !== latest)
+    for (const [, book] of live.slice(0, Math.max(0, live.length - OPEN_LIMIT + 1))) {
+      void this.call('close', book.current).catch(() => undefined)
+      book.current = ''
+    }
   }
 
   async close(id: string): Promise<void> {
@@ -67,12 +79,17 @@ export class EngineClient {
   }
 
   /** Runs a method on an open book, opening it again first if the PDF process was restarted. */
-  async on<M extends 'page' | 'items' | 'side' | 'write'>(
+  async on<M extends 'page' | 'items' | 'pages' | 'side' | 'write'>(
     method: M, id: string, ...args: unknown[]
   ): Promise<Awaited<ReturnType<BookEngine[M]>>> {
     const book = this.opened.get(id)
     if (!book) throw new Error('This book is no longer open.')
-    if (!book.current) book.current = (await this.call<BookInfo>('open', book.path, book.password)).id
+    if (!book.current) {
+      book.current = (await this.call<BookInfo>('open', book.path, book.password, book.outlines)).id
+      this.opened.delete(id)
+      this.opened.set(id, book)
+      this.rest(id)
+    }
     return this.call<Awaited<ReturnType<BookEngine[M]>>>(method, book.current, ...args)
   }
 

@@ -3,6 +3,7 @@ import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { extname, join } from 'node:path'
 import type { JobEvent } from '../core/job'
+import { NO_WEB_EDITS, type WebEdits } from '../core/format'
 import type { Face } from '../core/layout'
 import type { Area, Channel, Envelope, NewJob } from '../shared/api'
 import type { BookEdits, BookInfo, BookSettings, PrinterProfile } from '../shared/types'
@@ -12,7 +13,8 @@ import { CupsDriver } from './printing/cups'
 import { Printers } from './printing/printers'
 import { VirtualDriver } from './printing/virtual'
 import { WindowsDriver } from './printing/windows'
-import { WebCapture } from './webCapture'
+import { WebBooks } from './webBook'
+import { PARTITION, WebCapture } from './webCapture'
 
 // Tests point these somewhere temporary, so they never touch real jobs or real printers.
 const testFolder = process.env.BETTERPRINTER_TEST_FOLDER
@@ -20,6 +22,9 @@ if (testFolder) app.setPath('userData', join(testFolder, 'data'))
 const savedFiles = (): string => (testFolder ? join(testFolder, 'printed') : join(app.getPath('documents'), 'BetterPrinter'))
 
 if (!testFolder && !app.requestSingleInstanceLock()) app.quit()
+
+// Before it is packaged, the app would show Electron's icon. A packaged app gets its icon from the installer.
+const devIcon = app.isPackaged ? undefined : join(app.getAppPath(), 'build', process.platform === 'darwin' ? 'icon-dock.png' : 'icon.png')
 
 let window: BrowserWindow | null = null
 const send = (channel: string, ...args: unknown[]): void => {
@@ -40,6 +45,7 @@ function handle(channel: Channel, action: (...args: never[]) => unknown): void {
 }
 
 async function start(): Promise<void> {
+  if (devIcon) app.dock?.setIcon(devIcon)
   const data = app.getPath('userData')
   const engine = new EngineClient((done, total) => send('progress', done, total))
   // In tests a pretend paper printer takes the place of the real ones.
@@ -58,14 +64,23 @@ async function start(): Promise<void> {
 
   session.defaultSession.setPermissionRequestHandler((_contents, _permission, allow) => allow(false))
   window = new BrowserWindow({
-    width: 1280, height: 840, minWidth: 940, minHeight: 640, show: false, title: 'BetterPrinter',
+    width: 1280, height: 840, minWidth: 940, minHeight: 640, show: false, title: 'BetterPrinter', icon: devIcon,
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#1d2023' : '#dfe2e4',
     webPreferences: { preload: join(import.meta.dirname, '../preload/index.cjs'), sandbox: true, contextIsolation: true, nodeIntegration: false }
   })
   window.once('ready-to-show', () => window?.show())
-  window.on('closed', () => { window = null })
+  // Web books live in hidden windows, which would otherwise keep the app running.
+  window.on('closed', () => { window = null; app.quit() })
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   window.webContents.on('will-navigate', (event) => event.preventDefault())
+  const webBooks = new WebBooks(session.fromPartition(PARTITION))
+  await webBooks.start()
+  const renderWeb = async (source: string, edits: WebEdits): Promise<BookInfo> => {
+    const { file, outlines, title, blocks } = await webBooks.render(source, edits)
+    const info = await engine.open(file, undefined, outlines)
+    titles.set(info.id, title)
+    return { ...info, title, web: { source, blocks, marks: info.web?.marks ?? [] } }
+  }
   const web = new WebCapture(window, join(data, 'web'), (state) => send('web', state),
     (file) => void open(file).then((info) => send('web-book', info), () => undefined))
 
@@ -76,8 +91,9 @@ async function start(): Promise<void> {
   })
   handle('openPath', open)
   handle('closeBook', (id: string) => { titles.delete(id); return engine.close(id) })
-  handle('page', (id: string, index: number, width: number, edits: BookEdits | null, settings: BookSettings) => engine.on('page', id, index, width, edits, settings))
-  handle('items', (id: string, index: number) => engine.on('items', id, index))
+  handle('page', (id: string, index: number, width: number, edits: BookEdits | null, settings: BookSettings, part?: number) => engine.on('page', id, index, width, edits, settings, part))
+  handle('items', (id: string, index: number, edits: BookEdits, settings: BookSettings) => engine.on('items', id, index, edits, settings))
+  handle('pages', (id: string, edits: BookEdits, settings: BookSettings) => engine.on('pages', id, edits, settings))
   handle('side', (id: string, edits: BookEdits, settings: BookSettings, sheet: number, face: Face, width: number) => engine.on('side', id, edits, settings, sheet, face, width))
 
   handle('printers', () => printers.list())
@@ -107,7 +123,9 @@ async function start(): Promise<void> {
   handle('webBack', () => web.back())
   handle('webPick', (on: boolean) => web.pick(on))
   handle('webRestore', () => web.restore())
-  handle('webCapture', async (mode: 'article' | 'page', textSize: number) => open(await web.capture(mode, textSize)))
+  handle('webCapture', async (mode: 'article' | 'page') => renderWeb(await web.capture(mode, webBooks), NO_WEB_EDITS))
+  handle('webRender', renderWeb)
+  handle('webClose', (source: string) => webBooks.close(source))
 
   app.on('will-quit', () => engine.stop())
   if (process.env.ELECTRON_RENDERER_URL) await window.loadURL(process.env.ELECTRON_RENDERER_URL)

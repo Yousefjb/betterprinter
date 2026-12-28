@@ -1,7 +1,7 @@
 /** Entry point of the PDF process. Answers requests from the main process one message at a time. */
 import { BookEngine } from './book'
 
-export type EngineMethod = 'open' | 'close' | 'page' | 'items' | 'side' | 'write' | 'writeTest'
+export type EngineMethod = 'open' | 'close' | 'page' | 'items' | 'pages' | 'side' | 'write' | 'writeTest'
 export interface EngineRequest { call: number; method: EngineMethod; args: unknown[] }
 export type EngineReply =
   | { call: number; value: unknown }

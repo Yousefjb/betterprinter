@@ -1,54 +1,110 @@
+import { groupText, joinUnderlines } from '../core/blocks'
+import { isPlain } from '../core/format'
 import { displayMatrix } from '../core/layout'
-import { groupText } from '../core/blocks'
 import type { BookEdits, BookSettings, Method, PageItem } from '../shared/types'
-import { coverage, transformRect, type Matrix, type Rect } from './geometry'
+import { coverage, transformRect, union, type Matrix, type Rect } from './geometry'
 import { cleanPicture, coversPage, recolour, writePicture } from './inkSaver'
+import { PageText } from './pageText'
 import type { PageObject, PdfDocument, PdfPage, Pdfium } from './pdfium'
 import { toGray } from './pixels'
+import { arrange, redraw, type Arrangement } from './relayout'
 
 /** Matches the printer's own 360 dpi steps, so nothing is resampled twice. */
 const PICTURE_DPI = 360
 const WHITE = { r: 255, g: 255, b: 255, a: 255 }
+const FILL_AND_STROKE = 2
+/** Outline that turns normal letters into bold ones, as a share of the text size. */
+const BOLD_STROKE = 0.018
 
-export interface PreparedPage { doc: PdfDocument; method: Method }
+export interface PreparedPage {
+  /** One page, or more when enlarged text no longer fits on one. */
+  doc: PdfDocument
+  method: Method
+  /** Everything on the page, where it is now, followed by what was removed. */
+  items: PageItem[]
+}
 
 export function invertMatrix([a, b, c, d, e, f]: Matrix): Matrix {
   const det = a * d - b * c
   return [d / det, -b / det, -c / det, a / det, (c * f - d * e) / det, (b * e - a * f) / det]
 }
 
-/** Things on a page that can be clicked in the editor. Text is grouped into paragraphs. */
-export function pageItems(page: PdfPage): PageItem[] {
+interface Found { items: PageItem[]; handles: Set<number>[]; text: PageText }
+
+/** Tells which block of a web page something at this place belongs to. */
+export type BlockFinder = (rect: Rect) => string | undefined
+
+/**
+ * Things on a page that can be clicked in the editor. Text is grouped into paragraphs. For a book made
+ * from the web, `blockOf` groups by the page's own blocks instead of guessing.
+ */
+export function findItems(page: PdfPage, all = page.objects(), blockOf?: BlockFinder): Found {
   const matrix = displayMatrix(page.box, page.rotation)
-  const objects = page.objects()
+  const text = new PageText(page)
+  const handleOf = new Map(all.map((o) => [o.id, o.handle]))
+  const objects = all
     .filter((o) => o.kind !== 'form' && o.kind !== 'unknown')
     .map((o) => ({ id: o.id, kind: o.kind, rect: transformRect(o.bounds, matrix), wholePage: o.kind === 'image' && coversPage(o.bounds, page) }))
-  const text = groupText(objects.filter((o) => o.kind === 'text'))
-  return [
-    ...objects.filter((o) => o.kind !== 'text').map(({ id, ...rest }) => ({ ids: [id], ...rest })),
-    ...text.map(({ ids, rect }) => ({ ids, kind: 'text' as const, rect, wholePage: false }))
+  if (blockOf) {
+    const view = { left: 0, bottom: 0, right: page.width, top: page.height }
+    const groups = new Map<string, PageItem>()
+    for (const { id, kind, rect } of objects) {
+      const block = coverage(view, rect) > 0.85 ? undefined : blockOf(rect)
+      const group = block && groups.get(block)
+      if (!group) { groups.set(block ?? `loose ${id}`, { ids: [id], kind, rect, block, wholePage: false, text: '', part: 0, removed: false }); continue }
+      group.ids.push(id)
+      group.rect = union(group.rect, rect)
+      if (kind === 'text' || (kind === 'image' && group.kind !== 'text')) group.kind = kind
+    }
+    const items = [...groups.values()]
+    const handles = items.map((i) => new Set(i.ids.map((id) => handleOf.get(id) as number)))
+    items.forEach((item, i) => { if (item.kind === 'text') item.text = text.snippet(handles[i]) })
+    return { items, handles, text }
+  }
+  const blocks = groupText(objects.filter((o) => o.kind === 'text'))
+  const others = [...objects.filter((o) => o.kind !== 'text' && o.kind !== 'path'), ...joinUnderlines(blocks, objects.filter((o) => o.kind === 'path'))]
+  const items: PageItem[] = [
+    ...others.map(({ id, ...rest }) => ({ ids: [id], text: '', part: 0, removed: false, ...rest })),
+    ...blocks.map(({ ids, rect }) => ({ ids, kind: 'text' as const, rect, wholePage: false, text: '', part: 0, removed: false }))
   ]
+  const handles = items.map((i) => new Set(i.ids.map((id) => handleOf.get(id) as number)))
+  items.forEach((item, i) => { if (item.kind === 'text') item.text = text.snippet(handles[i]) })
+  return { items, handles, text }
 }
 
-/** Makes a one-page copy of page `index` with all edits and ink saving applied. */
-export function preparePage(
-  lib: Pdfium, source: PdfDocument, index: number, edits: BookEdits, settings: Pick<BookSettings, 'blackAndWhite' | 'inkSaver'>
-): PreparedPage {
+/** Makes a copy of page `index` with all edits and ink saving applied. */
+export async function preparePage(
+  lib: Pdfium, source: PdfDocument, index: number, edits: BookEdits, settings: Pick<BookSettings, 'blackAndWhite' | 'inkSaver'>,
+  blockOf?: BlockFinder
+): Promise<PreparedPage> {
   const ink = settings.blackAndWhite && settings.inkSaver ? edits.pageInk[index] ?? 'auto' : 'off'
+  const formats = edits.formats[index] ?? {}
+  let items: PageItem[] = []
+  let arrangement: Arrangement | null = null
 
   const attempt = (recolourObjects: boolean): { doc: PdfDocument; ok: boolean } => {
     const doc = lib.create()
     doc.importPages(source, [index])
     const ok = doc.withPage(0, (page) => {
-      const objects = applyEdits(page, index, edits)
-      const crop = edits.crop[index]
-      if (crop) {
-        const r = transformRect(crop, invertMatrix(displayMatrix(page.box, page.rotation)))
-        lib.api.FPDFPage_SetCropBox(page.handle, r.left, r.bottom, r.right, r.top)
+      const all = page.objects()
+      const found = findItems(page, all, blockOf)
+      const { left: objects, gone } = applyEdits(page, all, index, edits)
+      const removed = found.items.map((i) => i.ids.every((id) => gone.has(id)))
+      const looks = found.items.map((i) => formats[i.ids[0]] ?? null)
+      items = found.items.map((item, i) => ({ ...item, removed: removed[i] }))
+      const view = { left: 0, bottom: 0, right: page.width, top: page.height }
+      const changes = looks.some((f) => f && !isPlain(f)) || (edits.closeGaps && removed.some(Boolean))
+      arrangement = changes ? arrange({ page: view, ...found, formats: looks, removed }) : null
+
+      const bold = new Set(found.items.flatMap((i, n) => (looks[n]?.bold ? i.ids : [])))
+      if (bold.size) {
+        page.ungroup()
+        for (const o of objects) if (bold.has(o.id) && o.kind === 'text') embolden(page, o)
+        page.commit()
       }
       if (!recolourObjects) return true
       const untouched = page.renderAt(72)
-      if (objects.some((o) => o.kind === 'form')) {
+      if (!bold.size && objects.some((o) => o.kind === 'form')) {
         page.ungroup()
         page.commit()
         // A group can have effects its contents lose on their own. The image method handles those pages.
@@ -63,32 +119,54 @@ export function preparePage(
     return { doc, ok }
   }
 
-  if (ink === 'off') return { doc: attempt(false).doc, method: 'original' }
-  if (ink === 'auto') {
-    const first = attempt(true)
-    if (first.ok) return { doc: first.doc, method: 'objects' }
-    first.doc.close()
-  }
-  const plain = attempt(false).doc
-  const picture = plain.withPage(0, (page) => {
-    const g = toGray(page.renderAt(PICTURE_DPI))
-    cleanPicture(g, ink)
-    const out = lib.create()
-    out.addPage(page.width, page.height, (sheet) => {
-      const object = lib.api.FPDFPageObj_NewImageObj(out.handle)
-      writePicture(sheet, object, g)
-      lib.api.FPDFImageObj_SetMatrix(object, page.width, 0, 0, page.height, 0, 0)
-      lib.api.FPDFPage_InsertObject(sheet.handle, object)
+  let { doc, ok } = attempt(ink === 'auto')
+  let method: Method = ink === 'auto' ? 'objects' : 'original'
+  if (ink === 'invert' || !ok) {
+    if (!ok) { doc.close(); doc = attempt(false).doc }
+    const plain = doc
+    method = 'picture'
+    doc = plain.withPage(0, (page) => {
+      const g = toGray(page.renderAt(PICTURE_DPI))
+      cleanPicture(g, ink)
+      const out = lib.create()
+      out.addPage(page.width, page.height, (sheet) => {
+        const object = lib.api.FPDFPageObj_NewImageObj(out.handle)
+        writePicture(sheet, object, g)
+        lib.api.FPDFImageObj_SetMatrix(object, page.width, 0, 0, page.height, 0, 0)
+        lib.api.FPDFPage_InsertObject(sheet.handle, object)
+      })
+      return out
     })
-    return out
-  })
-  plain.close()
-  return { doc: picture, method: 'picture' }
+    plain.close()
+  }
+
+  if (arrangement) {
+    const plan = arrangement as Arrangement
+    const laid = await redraw(lib, doc, plan, method === 'picture')
+    doc.close()
+    doc = laid
+    items = [...plan.items, ...items.filter((i) => i.removed)]
+  }
+  const crop = edits.crop[index]
+  if (crop) {
+    for (let n = 0; n < doc.pageCount; n++) doc.withPage(n, (page) => {
+      const r = transformRect(crop, invertMatrix(displayMatrix(page.box, page.rotation)))
+      lib.api.FPDFPage_SetCropBox(page.handle, r.left, r.bottom, r.right, r.top)
+    })
+  }
+  return { doc, method, items }
 }
 
-/** Removes and erases what the person chose. Returns the objects that are left, in drawing order. */
-function applyEdits(page: PdfPage, index: number, edits: BookEdits): PageObject[] {
-  const objects = page.objects()
+function embolden(page: PdfPage, object: PageObject): void {
+  const { api } = page.lib
+  const size = page.lib.scratch(4, (p) => (api.FPDFTextObj_GetFontSize(object.handle, p) ? page.lib.floats(p, 1)[0] : 12))
+  page.setStroke(object, page.fillOf(object) ?? { r: 0, g: 0, b: 0, a: 255 })
+  api.FPDFPageObj_SetStrokeWidth(object.handle, size * BOLD_STROKE)
+  api.FPDFTextObj_SetTextRenderMode(object.handle, FILL_AND_STROKE)
+}
+
+/** Removes and erases what the person chose. */
+function applyEdits(page: PdfPage, objects: PageObject[], index: number, edits: BookEdits): { left: PageObject[]; gone: Set<string> } {
   const toPage = invertMatrix(displayMatrix(page.box, page.rotation))
   const erased = (edits.erased[index] ?? []).map((r) => transformRect(r, toPage))
   const chosen = new Set(edits.removed[index] ?? [])
@@ -115,5 +193,5 @@ function applyEdits(page: PdfPage, index: number, edits: BookEdits): PageObject[
     page.lib.api.FPDFPage_InsertObject(page.handle, patch)
   }
   if (gone.size || erased.length) page.commit()
-  return left
+  return { left, gone }
 }

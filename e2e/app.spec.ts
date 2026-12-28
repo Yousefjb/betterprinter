@@ -1,5 +1,7 @@
+import { readFile, readdir } from 'node:fs/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
+import { join } from 'node:path'
 import { expect, test } from './app'
 
 test('a 10-page English book from file to finished job', async ({ bp }) => {
@@ -63,22 +65,31 @@ test('stopping before the flip and coming back after a restart', async ({ bp }) 
   expect(await bp.printed()).toHaveLength(3)
 })
 
-test('removing a picture, undo, erasing, page list', async ({ bp }) => {
+test('PDF: removing a picture closes the gap, undo, restore, erasing', async ({ bp }) => {
   const { page } = bp
   await bp.open('images')
   const pictures = page.getByRole('button', { name: 'Select picture' })
+  const below = page.getByRole('button', { name: /^Select text: The press/ }).last()
   await expect(pictures).toHaveCount(2)
+  const top = async () => Number(await below.getAttribute('y'))
+  const before = await top()
   await pictures.first().click()
   await bp.shot('edit-selected')
   await page.getByRole('button', { name: 'Remove', exact: true }).click()
   await expect(pictures).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'Restore picture' })).toHaveCount(1)
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(top).toBeLessThan(before - 150)
+  await page.getByLabel('Close the gap when I remove something').uncheck()
+  await expect.poll(top).toBeCloseTo(before, 0)
+  await page.getByLabel('Close the gap when I remove something').check()
+  await expect.poll(top).toBeLessThan(before - 150)
+  await page.waitForTimeout(400)
+  await bp.shot('edit-gap-closed')
+  await page.getByRole('button', { name: 'Restore Picture' }).click()
   await expect(pictures).toHaveCount(2)
   await page.getByLabel('Remove all pictures').check()
-  await expect(page.getByRole('button', { name: 'Restore picture' })).toHaveCount(2)
-  await page.waitForTimeout(500)
-  await bp.shot('edit-no-pictures')
+  await expect(pictures).toHaveCount(0)
+  await page.getByRole('button', { name: 'Undo' }).click()
+  await expect(pictures).toHaveCount(2)
 
   await page.getByRole('button', { name: 'Erase an area' }).click()
   const box = (await page.locator('.overlay').boundingBox())!
@@ -90,6 +101,29 @@ test('removing a picture, undo, erasing, page list', async ({ bp }) => {
   await expect(erased).toHaveCount(1)
   await erased.click()
   await expect(erased).toHaveCount(0)
+})
+
+test('PDF: a paragraph can be made bigger, bold and centred, and extra pages reach the layout', async ({ bp }) => {
+  const { page } = bp
+  await bp.open('english')
+  const first = page.getByRole('button', { name: /^Select text: The press/ }).first()
+  await first.click()
+  const tall = async () => Number(await first.getAttribute('height'))
+  const before = await tall()
+  await page.getByRole('button', { name: 'Size: more' }).click()
+  await page.getByRole('button', { name: 'Size: more' }).click()
+  await page.getByLabel('Weight').selectOption('Bold')
+  await expect.poll(tall).toBeGreaterThan(before * 1.25)
+  await page.getByRole('button', { name: /^Select text: Chapter 1/ }).click()
+  await page.getByLabel('Alignment').selectOption('Centre')
+  await page.waitForTimeout(500)
+  await bp.shot('edit-format')
+  await first.click()
+  await page.getByRole('button', { name: 'Select all text on this page' }).click()
+  for (let i = 0; i < 9; i++) await page.getByRole('button', { name: 'Size: more' }).click()
+  await expect(page.getByRole('button', { name: 'Page 1 (2)' })).toBeVisible()
+  await page.getByRole('button', { name: 'Layout', exact: true }).click()
+  await expect(page.locator('figcaption').nth(1)).toContainText('1 (2)')
 })
 
 test('choosing pages by number', async ({ bp }) => {
@@ -166,7 +200,7 @@ test('hiding part of a web page, then printing the full page', async ({ bp }) =>
     await page.getByRole('radio', { name: /Full page/ }).check()
     await page.getByRole('button', { name: 'Make a book' }).click()
     await page.waitForSelector('.stage canvas[data-ready]')
-    await expect(page.getByRole('button', { name: 'Select text' })).toHaveCount(1)
+    await expect(page.getByRole('button', { name: /^Select text/ })).toHaveCount(1)
   } finally {
     server.closeAllConnections()
     server.close()
@@ -196,4 +230,135 @@ test('a new printer must be tested, and the answers are remembered', async ({ bp
   await expect(page.getByRole('button', { name: 'Prepare print job' })).toBeEnabled()
   const saved = await page.evaluate(async () => (await window.api.printers()).find((p) => p.name === 'test-printer')?.profile)
   expect(saved).toEqual({ flipBacks: false, reverseBacks: true, turnOver: false, tested: true })
+})
+
+test('an article keeps the spacing of its web page, and page numbers can be added', async ({ bp }) => {
+  const words = 'Printing a page well takes a little care with paper, ink and the space around the words. '.repeat(4)
+  const bullet = (text: string, depth = 0) => `<ul data-depth="${depth}"><li><p><span>${text}</span></p></li></ul>`
+  const server = createServer((_, reply) => {
+    reply.setHeader('content-type', 'text/html; charset=utf-8')
+    reply.end(`<!doctype html><html lang="en"><title>Spacing</title><style>*{margin:0;padding:0}body{font:16px/1.5 sans-serif;width:640px;margin:auto}
+      p{margin-bottom:20px}li p{margin-bottom:4px}ul{padding-left:24px}ul[data-depth="1"]{padding-left:48px}h2{margin:32px 0 12px}</style>
+      <article><h1>Spacing</h1>${`<p>${words}</p>`.repeat(5)}<h2>Summary</h2>${['First point', 'Second point', 'Third point'].map((t) => bullet(t)).join('')}${bullet('Nested point', 1)}${bullet('Another nested point', 1)}<p>${words}</p></article></html>`)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  try {
+    const { page } = bp
+    await page.getByLabel('Web address').fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+    await page.getByRole('button', { name: 'Open page' }).click()
+    await expect(page.getByRole('button', { name: 'Make a book' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Make a book' }).click()
+    await page.waitForSelector('.stage canvas[data-ready]')
+    const books = join(bp.folder, 'data', 'web-books')
+    const html = await readFile(join(books, (await readdir(books))[0], 'page.html'), 'utf8')
+    const gap = (text: string, nth = 0) => Number([...html.matchAll(new RegExp(`margin-top: ([0-9.]+)pt[^>]*>(?:<[^>]+>)*${text}`, 'g'))][nth]?.[1])
+    // 4px between bullets and 20px between paragraphs, in 16px text, become the same share of 11.5pt text.
+    expect(gap('Second point')).toBeCloseTo((4 / 16) * 11.5, 0)
+    expect(gap('Nested point')).toBeCloseTo((4 / 16) * 11.5, 0)
+    // The first paragraph touches the title on this page, so look at the second.
+    expect(gap('Printing a page', 1)).toBeCloseTo((20 / 16) * 11.5, 0)
+    await page.locator('.thumb').last().click()
+    await page.waitForTimeout(500)
+    await bp.shot('web-bullets')
+
+    await page.getByRole('button', { name: 'Layout', exact: true }).click()
+    await page.getByLabel('Page numbers', { exact: true }).selectOption('center')
+    await page.getByLabel('First number').fill('7')
+    await page.waitForTimeout(900)
+    await bp.shot('page-numbers')
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('a web book is laid out again after every edit', async ({ bp }) => {
+  const words = 'Printing a page well takes a little care with paper, ink and the space around the words. '.repeat(5)
+  const server = createServer((request, reply) => {
+    if (request.url === '/p.svg') { reply.setHeader('content-type', 'image/svg+xml'); reply.end('<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#789"/></svg>'); return }
+    reply.setHeader('content-type', 'text/html; charset=utf-8')
+    reply.end(`<!doctype html><html lang="en"><title>Notes</title><style>body{font:16px/1.5 serif;width:640px;margin:auto}
+      .t{font-size:0;line-height:0;margin:0 0 20px}.t span{font-size:16px;line-height:24px}
+      .note{position:relative;padding-left:40px}.note a{position:absolute;left:0}</style>
+      <article><h1>Notes</h1>${Array.from({ length: 9 }, (_, i) => `<p class="t"><span>Paragraph ${i + 1}. ${words}</span></p>`).join('')}<p><img src="/p.svg" width="400" height="300"></p>
+      <h2>Footnotes</h2><section class="note"><a href="#x">[0]</a><p class="t"><span>They fixed it since. ${words}</span></p></section><section class="note"><a href="#y">[1]</a><p class="t"><span>Second note. ${words}</span></p></section></article></html>`)
+  })
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
+  try {
+    const { page } = bp
+    await page.getByLabel('Web address').fill(`http://127.0.0.1:${(server.address() as AddressInfo).port}/`)
+    await page.getByRole('button', { name: 'Open page' }).click()
+    await expect(page.getByRole('button', { name: 'Make a book' })).toBeEnabled()
+    await page.getByRole('button', { name: 'Make a book' }).click()
+    await page.waitForSelector('.stage canvas[data-ready]')
+    const thumbs = page.locator('.thumb')
+    const pages = await thumbs.count()
+    expect(pages).toBeGreaterThan(2)
+
+    // The footnote number and its text are one item and share a line.
+    await thumbs.last().click()
+    const note = page.getByRole('button', { name: /^Select text: \[1\] ?Second note/ })
+    await page.waitForTimeout(400)
+    await bp.shot('web-footnotes')
+    await expect(note).toHaveCount(1)
+    // The end of the note before it, carried over from the page before, is an item of its own.
+    await expect(page.getByRole('button', { name: /^Select text/ })).toHaveCount(2)
+
+    // Removing a paragraph pulls the text of later pages forward.
+    await thumbs.first().click()
+    const item = (n: number) => page.getByRole('button', { name: new RegExp(`^Select text: Paragraph ${n}\\.`) })
+    await expect(item(1)).toHaveCount(1)
+    const place = Number(await item(1).getAttribute('y'))
+    await item(1).click()
+    await page.getByRole('button', { name: 'Remove', exact: true }).click()
+    await expect(item(1)).toHaveCount(0)
+    await expect.poll(async () => Math.abs(Number(await item(2).getAttribute('y')) - place)).toBeLessThan(3)
+    await page.getByRole('button', { name: 'Restore Paragraph 1' }).click()
+    await expect(item(1)).toHaveCount(1)
+
+    // Size, weight and similar blocks.
+    await item(1).click()
+    const tall = async () => Number(await item(1).getAttribute('height'))
+    const before = await tall()
+    await page.getByRole('button', { name: 'Size: less' }).click()
+    await expect.poll(tall).toBeLessThan(before * 0.95)
+    await page.getByLabel('Weight').selectOption('Bold')
+    await page.getByRole('button', { name: 'Select all paragraphs' }).click()
+    await expect(page.getByText(/items selected/)).toBeVisible()
+    await page.waitForTimeout(500)
+    await bp.shot('web-format')
+
+    // The text size of the whole book changes the pages you see.
+    const slider = page.getByRole('slider')
+    await slider.fill('0.6')
+    await expect.poll(() => thumbs.count()).toBeLessThan(pages)
+    await page.waitForTimeout(500)
+    await bp.shot('web-small-text')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => thumbs.count()).toBeGreaterThanOrEqual(pages - 1)
+    await page.getByLabel('Remove all pictures').check()
+    await expect(page.getByRole('button', { name: /^Restore Picture/ })).toHaveCount(1)
+  } finally {
+    server.closeAllConnections()
+    server.close()
+  }
+})
+
+test('the app has its own icon before it is packaged', async ({ bp }) => {
+  const icon = await bp.app.evaluate(({ app, nativeImage }, platform) => {
+    const file = `${app.getAppPath()}/build/${platform === 'darwin' ? 'icon-dock' : 'icon'}.png`
+    return { packaged: app.isPackaged, size: nativeImage.createFromPath(file).getSize() }
+  }, process.platform)
+  if (!icon.packaged) expect(icon.size.width).toBeGreaterThanOrEqual(512)
+})
+
+test('PDF: removing the photo closes the gap on a page with a frame around it', async ({ bp }) => {
+  const { page } = bp
+  await bp.open('framed')
+  const after = page.getByRole('button', { name: /^Select text: First after/ })
+  const top = async () => Number(await after.getAttribute('y'))
+  const before = await top()
+  await page.getByRole('button', { name: 'Select picture' }).click()
+  await page.getByRole('button', { name: 'Remove', exact: true }).click()
+  await expect.poll(top).toBeLessThan(before - 100)
 })

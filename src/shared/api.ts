@@ -1,6 +1,7 @@
 import type { JobEvent, JobState } from '../core/job'
 import type { Face } from '../core/layout'
-import type { BookEdits, BookInfo, BookSettings, Method, PageItem, PrinterInfo, PrinterProfile, RawImage } from './types'
+import type { WebEdits } from '../core/format'
+import type { BookEdits, BookInfo, BookPage, BookSettings, Method, PageItem, PrinterInfo, PrinterProfile, RawImage } from './types'
 
 export type Printer = PrinterInfo & { profile: PrinterProfile }
 
@@ -34,8 +35,9 @@ export interface Api {
   openPath(path: string, password?: string): Promise<BookInfo>
   pathOf(file: File): string
   closeBook(id: string): Promise<void>
-  page(id: string, index: number, width: number, edits: BookEdits | null, settings: BookSettings): Promise<{ image: RawImage; method: Method }>
-  items(id: string, index: number): Promise<PageItem[]>
+  page(id: string, index: number, width: number, edits: BookEdits | null, settings: BookSettings, part?: number): Promise<{ image: RawImage; method: Method }>
+  items(id: string, index: number, edits: BookEdits, settings: BookSettings): Promise<PageItem[]>
+  pages(id: string, edits: BookEdits, settings: BookSettings): Promise<BookPage[]>
   side(id: string, edits: BookEdits, settings: BookSettings, sheet: number, face: Face, width: number): Promise<RawImage>
 
   printers(): Promise<Printer[]>
@@ -56,7 +58,10 @@ export interface Api {
   webBack(): Promise<void>
   webPick(on: boolean): Promise<void>
   webRestore(): Promise<void>
-  webCapture(mode: 'article' | 'page', textSize: number): Promise<BookInfo>
+  webCapture(mode: 'article' | 'page'): Promise<BookInfo>
+  /** Lays a web book out again with new edits. */
+  webRender(source: string, edits: WebEdits): Promise<BookInfo>
+  webClose(source: string): Promise<void>
 
   onJob(listener: (job: JobView) => void): () => void
   onProgress(listener: (done: number, total: number) => void): () => void

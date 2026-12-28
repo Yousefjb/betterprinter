@@ -1,4 +1,4 @@
-import { height, union, type Rect } from '../engine/geometry'
+import { height, union, width, type Rect } from '../engine/geometry'
 
 /**
  * Joins text runs that belong together into paragraphs, so one click selects a whole block.
@@ -34,5 +34,39 @@ export function groupText(runs: { id: string; rect: Rect }[]): { ids: string[]; 
     if (group) { group.ids.push(run.id); group.rect = union(group.rect, run.rect) }
     else groups.set(key, { ids: [run.id], rect: run.rect })
   })
-  return [...groups.values()]
+  return joinMarks([...groups.values()])
+}
+
+type Block = { ids: string[]; rect: Rect }
+
+/** Numbers and bullets in the margin, such as [1], join the paragraph whose first line they stand beside. */
+function joinMarks(blocks: Block[]): Block[] {
+  const isMark = (b: Block): boolean => width(b.rect) < 36 && height(b.rect) < 26
+  const joined = new Set<Block>()
+  for (const mark of blocks.filter(isMark)) {
+    const middle = (mark.rect.top + mark.rect.bottom) / 2
+    const beside = blocks.filter((b) => {
+      const gap = Math.max(b.rect.left - mark.rect.right, mark.rect.left - b.rect.right)
+      return b !== mark && !isMark(b) && gap > 0 && gap < 40 && middle < b.rect.top + 3 && middle > b.rect.top - height(mark.rect) * 1.8
+    })
+    // With text on both sides it is a word in a table or menu, not a mark in the margin.
+    if (!beside.length || new Set(beside.map((b) => b.rect.left > mark.rect.right)).size > 1) continue
+    const owner = beside.reduce((x, y) => (Math.abs(y.rect.top - mark.rect.top) < Math.abs(x.rect.top - mark.rect.top) ? y : x))
+    owner.ids.push(...mark.ids)
+    owner.rect = union(owner.rect, mark.rect)
+    joined.add(mark)
+  }
+  return blocks.filter((b) => !joined.has(b))
+}
+
+/** Adds underlines to the text they belong to. PDFs store them as separate thin lines. Returns the other shapes. */
+export function joinUnderlines<T extends { id: string; rect: Rect }>(blocks: Block[], shapes: T[]): T[] {
+  return shapes.filter(({ id, rect }) => {
+    if (height(rect) > 4 || width(rect) < 3) return true
+    const owner = blocks.find(({ rect: t }) => rect.left > t.left - 4 && rect.right < t.right + 4 && rect.top < t.top && rect.bottom > t.bottom - 4)
+    if (!owner) return true
+    owner.ids.push(id)
+    owner.rect = union(owner.rect, rect)
+    return false
+  })
 }

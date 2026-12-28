@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url'
 import { beforeAll, expect, test } from 'vitest'
 import { BookEngine } from '../src/engine/book'
 import { inkBounds } from '../src/engine/compose'
+import { PLAIN } from '../src/core/format'
 import { Pdfium } from '../src/engine/pdfium'
 import { DEFAULT_SETTINGS, UNTESTED_PROFILE, noEdits } from '../src/shared/types'
 import { savePng } from './helpers'
@@ -49,7 +50,7 @@ test('deleted and reordered pages', async () => {
 
 test('a paragraph is one item', async () => {
   const { id } = await engine.open(path('english'))
-  const text = engine.items(id, 0).filter((i) => i.kind === 'text')
+  const text = (await engine.items(id, 0, noEdits(10), DEFAULT_SETTINGS)).filter((i) => i.kind === 'text')
   // Heading, two paragraphs, page number.
   expect(text).toHaveLength(4)
 })
@@ -102,4 +103,87 @@ test('a 300-page book stays fast and small', async () => {
   console.log(`first round ${Math.round(first)} ms, next round ${Math.round(second)} ms, ${megabytes.toFixed(1)} MB`)
   expect(first).toBeLessThan(30_000)
   expect(megabytes).toBeLessThan(20)
+})
+
+test('removing a picture from a PDF moves the text up, and the finished pages show it', async () => {
+  const { id } = await engine.open(path('images'))
+  const edits = noEdits(1)
+  const before = await engine.items(id, 0, edits, DEFAULT_SETTINGS)
+  const photo = before.filter((i) => i.kind === 'image').sort((a, b) => b.rect.top - a.rect.top)[0]
+  const below = before.filter((i) => i.kind === 'text' && i.rect.top < photo.rect.bottom)[0]
+  const changed = { ...edits, removed: { 0: photo.ids } }
+  const after = await engine.items(id, 0, changed, DEFAULT_SETTINGS)
+  const moved = after.find((i) => i.ids[0] === below.ids[0])!
+  expect(moved.rect.top - photo.rect.top).toBeCloseTo(0, 0)
+  expect(moved.text).toBe(below.text)
+  expect(after.filter((i) => i.removed).map((i) => i.ids)).toEqual([photo.ids])
+  const still = await engine.items(id, 0, { ...changed, closeGaps: false }, DEFAULT_SETTINGS)
+  expect(still.find((i) => i.ids[0] === below.ids[0])!.rect.top).toBeCloseTo(below.rect.top, 0)
+  const view = async (e: typeof edits) => (await engine.page(id, 0, 500, e, DEFAULT_SETTINGS)).image
+  await savePng('gap-closed', [await view(edits), await view({ ...changed, closeGaps: false }), await view(changed)])
+})
+
+test.each([['english', 'ltr'], ['arabic', 'rtl']])('%s: enlarging a paragraph wraps it, keeps every word, and adds a page when needed', async (name) => {
+  const { id } = await engine.open(path(name))
+  const edits = noEdits(10)
+  const items = (await engine.items(id, 0, edits, DEFAULT_SETTINGS)).filter((i) => i.kind === 'text').sort((a, b) => b.rect.top - a.rect.top)
+  const [heading, first, second] = items
+  const look = (size: number, extra = {}) => ({ ...PLAIN, size, ...extra })
+  const bigger = { ...edits, formats: { 0: { [heading.ids[0]]: look(1, { align: 'center', italic: true }), [first.ids[0]]: look(1.4, { bold: true }) } } }
+  const after = await engine.items(id, 0, bigger, DEFAULT_SETTINGS)
+  const at = (item: typeof first) => after.find((i) => i.ids[0] === item.ids[0])!
+  expect(at(first).rect.top - at(first).rect.bottom).toBeGreaterThan((first.rect.top - first.rect.bottom) * 1.6)
+  expect(at(first).rect.right).toBeLessThanOrEqual(first.rect.right + 3)
+  expect(at(first).rect.left).toBeGreaterThanOrEqual(first.rect.left - 3)
+  expect(at(second).rect.top).toBeLessThan(second.rect.top - 40)
+  const middle = (at(heading).rect.left + at(heading).rect.right) / 2
+  expect(Math.abs(middle - (first.rect.left + first.rect.right) / 2)).toBeLessThan(6)
+  const view = async (e: typeof edits, part = 0) => (await engine.page(id, 0, 560, e, DEFAULT_SETTINGS, part)).image
+
+  const huge = { ...edits, formats: { 0: { [first.ids[0]]: look(2.2), [second.ids[0]]: look(2.2) } } }
+  await savePng(`format-${name}`, [await view(edits), await view(bigger), await view(huge), await view(huge, 1)], 4)
+  const pages = await engine.pages(id, huge, DEFAULT_SETTINGS)
+  expect(pages[1]).toEqual({ source: 0, part: 1 })
+  expect(pages.filter((p) => p.source === 1)).toEqual([{ source: 1, part: 0 }])
+  const file = join(folder, `${name}-huge.pdf`)
+  await engine.write(id, huge, DEFAULT_SETTINGS, [0], 'front', UNTESTED_PROFILE, file)
+  expect((await read(file)).pageCount).toBe(1)
+})
+
+test('a frame around the page stays while its content closes up, and a box shrinks with what is in it', async () => {
+  const { id } = await engine.open(path('framed'))
+  const edits = noEdits(1)
+  const all = await engine.items(id, 0, edits, DEFAULT_SETTINGS)
+  const text = (items: typeof all, start: string) => items.find((i) => !i.removed && i.text.startsWith(start))!
+  const photo = all.find((i) => i.kind === 'image')!
+  const shapes = (items: typeof all) => items.filter((i) => i.kind === 'path').map((i) => ({ i, tall: i.rect.top - i.rect.bottom, wide: i.rect.right - i.rect.left }))
+  const panel = shapes(all).filter((s) => s.tall > 40 && s.tall < 400 && s.wide > 200).sort((a, b) => b.tall - a.tall)[0]
+  const frame = shapes(all).filter((s) => s.tall > 600)
+  expect(frame.length).toBeGreaterThan(0)
+
+  const noPhoto = { ...edits, removed: { 0: photo.ids } }
+  const after = await engine.items(id, 0, noPhoto, DEFAULT_SETTINGS)
+  const rise = text(after, 'First after').rect.top - text(all, 'First after').rect.top
+  expect(rise).toBeGreaterThan(photo.rect.top - photo.rect.bottom)
+  expect(text(after, 'Last on page').rect.top - text(all, 'Last on page').rect.top).toBeCloseTo(rise, 0)
+  for (const f of frame) expect(after.find((i) => i.ids[0] === f.i.ids[0])!.rect).toEqual(f.i.rect)
+
+  const two = text(all, 'Box two')
+  const lessBox = { ...edits, removed: { 0: two.ids } }
+  const boxed = await engine.items(id, 0, lessBox, DEFAULT_SETTINGS)
+  const up = text(boxed, 'Box three').rect.top - text(all, 'Box three').rect.top
+  expect(text(boxed, 'Box three').rect.top).toBeCloseTo(two.rect.top, 0)
+  expect(text(boxed, 'Box one').rect.top).toBeCloseTo(text(all, 'Box one').rect.top, 0)
+  expect(text(boxed, 'Last on page').rect.top - text(all, 'Last on page').rect.top).toBeCloseTo(up, 0)
+  const now = boxed.find((i) => i.ids[0] === panel.i.ids[0])!.rect
+  expect(panel.tall - (now.top - now.bottom)).toBeCloseTo(up, 0)
+
+  const bigger = { ...edits, formats: { 0: { [text(all, 'Box one').ids[0]]: { ...PLAIN, size: 1.4 } } } }
+  const grown = (await engine.items(id, 0, bigger, DEFAULT_SETTINGS)).find((i) => i.ids[0] === panel.i.ids[0])!.rect
+  expect(grown.top - grown.bottom).toBeGreaterThan(panel.tall + 10)
+
+  const view = async (e: typeof edits, settings = DEFAULT_SETTINGS) => (await engine.page(id, 0, 480, e, settings)).image
+  const colour = { ...DEFAULT_SETTINGS, blackAndWhite: false }
+  await savePng('framed', [await view(edits), await view(noPhoto), await view(lessBox), await view(bigger), await view(lessBox, colour),
+    await view({ ...lessBox, pageInk: { 0: 'invert' as const } })], 3)
 })
