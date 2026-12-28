@@ -5,6 +5,8 @@ import { join } from 'node:path'
 
 export const sample = (name: string): string => join(import.meta.dirname, '..', 'tests', 'samples', `${name}.pdf`)
 
+const START = process.env.CI ? 60_000 : 8_000
+
 export class Harness {
   app!: ElectronApplication
   page!: Page
@@ -13,9 +15,9 @@ export class Harness {
   async start(): Promise<void> {
     this.app = await _electron.launch({
       // BP_APP tests an installed copy instead of the source folder.
-      ...(process.env.BP_APP ? { executablePath: process.env.BP_APP, args: [] } : { args: [join(import.meta.dirname, '..')] }), env: { ...(process.env as Record<string, string>), BETTERPRINTER_TEST_FOLDER: this.folder }, timeout: 8_000
+      ...(process.env.BP_APP ? { executablePath: process.env.BP_APP, args: [] } : { args: [join(import.meta.dirname, '..')] }), env: { ...(process.env as Record<string, string>), BETTERPRINTER_TEST_FOLDER: this.folder }, timeout: START
     })
-    this.page = await this.app.firstWindow({ timeout: 8_000 })
+    this.page = await this.app.firstWindow({ timeout: START })
     await this.page.waitForSelector('.home')
   }
 

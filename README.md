@@ -1,5 +1,7 @@
 # BetterPrinter
 
+[![Build](https://github.com/Yousefjb/betterprinter/actions/workflows/build.yml/badge.svg)](https://github.com/Yousefjb/betterprinter/actions/workflows/build.yml)
+
 Prints PDF books and web pages as real books on an A4 printer that only prints one side.
 It puts two pages on each side of the paper, prints the fronts, shows you how to flip the stack, then prints the backs.
 
@@ -10,6 +12,20 @@ It puts two pages on each side of the paper, prints the fronts, shows you how to
 - Page numbers, with ١٢٣ digits for Arabic books
 - Saves ink: dark backgrounds and code blocks print white with black text
 - Print jobs can be stopped and continued later
+
+## Get it
+
+Open the latest green run under [Actions](https://github.com/Yousefjb/betterprinter/actions/workflows/build.yml) and download the file for your computer from its **Artifacts**. You need to be signed in to GitHub.
+
+| Computer | File |
+|---|---|
+| Mac with Apple silicon (M1 or newer) | `BetterPrinter-…-mac-arm64.dmg` |
+| Mac with an Intel processor | `BetterPrinter-…-mac-x64.dmg` |
+| Windows | `BetterPrinter-…-windows-setup.exe` |
+
+The app is not signed with a paid certificate, so your computer warns you the first time. On a Mac, try to open it once, then allow it under **System Settings > Privacy & Security**. On Windows, choose **More info > Run anyway**.
+
+It has been used with a real printer on a Mac only. If you try it on Windows, start with the 2-sheet printer test in the app.
 
 ## Run it
 
@@ -35,8 +51,7 @@ The app tests never use a real printer. Pictures of the results are saved in `te
 pnpm dist
 ```
 
-This builds for the computer you are on. The GitHub workflow in `.github/workflows` builds for Mac, Windows and Linux.
-The installers are not signed with a paid certificate, so Mac and Windows show a warning the first time.
+This builds for the computer you are on. On GitHub, every push to `main` runs all tests and builds the Mac and Windows installers (`.github/workflows/build.yml`).
 
 ## Where things are
 

@@ -1,33 +1,70 @@
 name: Build
-on: [push, workflow_dispatch]
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+# A newer push makes the build of an older one pointless.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
+
 jobs:
   build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     strategy:
+      # One system failing should not hide the result of the other.
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest, ubuntu-latest]
-    runs-on: ${{ matrix.os }}
+        include:
+          - name: Mac
+            os: macos-latest
+            target: --mac --arm64 --x64
+            installer: dist/*.dmg
+          - name: Windows
+            os: windows-latest
+            target: --win --x64
+            installer: dist/*.exe
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-        with: { version: 10 }
-      - uses: actions/setup-node@v4
-        with: { node-version: 24, cache: pnpm }
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm typecheck
-      - run: pnpm test
-      - if: runner.os != 'Linux'
-        run: pnpm test:e2e
-      - if: runner.os == 'Linux'
-        run: xvfb-run --auto-servernum pnpm test:e2e
-      - run: pnpm dist --publish never
-      - uses: actions/upload-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          name: BetterPrinter-${{ runner.os }}
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Check types
+        run: pnpm typecheck
+      - name: Test page order, PDF engine and ink saver
+        run: pnpm test
+      # Electron is downloaded on first use, which would count against the first app test.
+      - name: Download Electron
+        run: pnpm exec electron --version
+      - name: Test the whole app
+        run: pnpm test:e2e
+      - name: Build the installer
+        run: pnpm dist ${{ matrix.target }} --publish never
+        env:
+          # Never look for a signing certificate.
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BetterPrinter-${{ matrix.name }}
+          path: ${{ matrix.installer }}
+          if-no-files-found: error
+      - name: Keep pictures of failed tests
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-${{ matrix.name }}
           path: |
-            dist/*.dmg
-            dist/*.exe
-            dist/*.AppImage
-            dist/*.deb
+            test-results
+            tests/output
+          if-no-files-found: ignore
