@@ -1,0 +1,82 @@
+{
+  "name": "betterprinter",
+  "productName": "BetterPrinter",
+  "version": "0.1.0",
+  "description": "Print PDF books and web pages as real books on a one-sided A4 printer",
+  "private": true,
+  "type": "module",
+  "main": "./out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:e2e": "electron-vite build && playwright test",
+    "samples": "electron scripts/make-samples.mjs",
+    "dist": "electron-vite build && electron-builder"
+  },
+  "dependencies": {
+    "@embedpdf/pdfium": "^2.15.1",
+    "pdf-to-printer": "^5.8.1"
+  },
+  "devDependencies": {
+    "@mozilla/readability": "^0.6.0",
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "electron-vite": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
+    "zustand": "^5.1.1"
+  },
+  "author": "BetterPrinter",
+  "build": {
+    "appId": "app.betterprinter",
+    "productName": "BetterPrinter",
+    "files": [
+      "out/**",
+      "package.json"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "files": [
+        "!node_modules/pdf-to-printer/**"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "asarUnpack": [
+        "node_modules/pdf-to-printer/**"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb"
+      ],
+      "category": "Office",
+      "maintainer": "BetterPrinter",
+      "files": [
+        "!node_modules/pdf-to-printer/**"
+      ]
+    }
+  }
+}
