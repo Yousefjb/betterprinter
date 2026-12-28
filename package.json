@@ -1,7 +1,7 @@
 {
   "name": "betterprinter",
   "productName": "BetterPrinter",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Print PDF books and web pages as real, foldable books on an A4 printer that only prints one side. Supports English and Arabic.",
   "private": true,
   "type": "module",
