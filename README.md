@@ -73,6 +73,7 @@ The first command raises the version number and tags it. The tag makes GitHub pu
 | `src/engine` | Reads, cleans and writes PDFs with PDFium, in its own process |
 | `src/main` | Windows, printers, saved jobs, web pages |
 | `src/renderer` | Screens |
+| `docs` | The [website](https://yousefjb.github.io/betterprinter/). GitHub publishes it after every push to `main`. |
 
 ## Good to know
 

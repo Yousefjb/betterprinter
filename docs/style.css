@@ -1,0 +1,144 @@
+/* Same colours as the app: a cool grey desk, white paper, teal ink. */
+:root {
+  color-scheme: light;
+  --desk: #e4e9eb; --paper: #fff; --ink: #14181b; --muted: #525c63; --line: #d3dadd; --teal: #00647d; --teal-dark: #004f63; --night: #0a101a;
+  --wide: 1160px; --gap: clamp(88px, 12vw, 152px);
+  font: 18px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+* { box-sizing: border-box }
+html { scroll-behavior: smooth; scroll-padding-top: 24px; -webkit-text-size-adjust: 100% }
+body { margin: 0; background: var(--paper); color: var(--ink); overflow-x: hidden }
+img { display: block; max-width: 100%; height: auto }
+h1, h2, h3, p, ul, ol, figure { margin: 0; padding: 0 }
+ul, ol { list-style: none }
+h1 { font-size: clamp(46px, 6.4vw, 80px); line-height: 1; letter-spacing: -.035em; font-weight: 750; text-wrap: balance }
+h2 { font-size: clamp(32px, 4vw, 48px); line-height: 1.08; letter-spacing: -.03em; font-weight: 720; text-wrap: balance }
+h3 { font-size: 20px; line-height: 1.3; letter-spacing: -.01em; font-weight: 680 }
+p { color: var(--muted); text-wrap: pretty }
+a { color: var(--teal); text-underline-offset: 3px }
+:focus-visible { outline: 3px solid var(--teal); outline-offset: 3px; border-radius: 4px }
+.lead { font-size: clamp(19px, 1.7vw, 21px) }
+.small { font-size: 15px }
+.hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+.skip { position: absolute; left: 16px; top: -80px; background: var(--paper); padding: 10px 16px; z-index: 2 }
+.skip:focus { top: 12px }
+
+.button { display: inline-block; background: var(--teal); color: #fff; font-weight: 620; text-decoration: none; padding: 14px 24px; border-radius: 10px; border: 1.5px solid var(--teal); transition: background .15s, border-color .15s }
+.button:hover { background: var(--teal-dark); border-color: var(--teal-dark) }
+.button.plain { background: none; color: var(--ink); border-color: #aeb9be }
+.button.plain:hover { border-color: var(--ink) }
+.button.small { padding: 8px 16px; font-size: 16px }
+
+.top, footer { max-width: calc(var(--wide) + 64px); margin: 0 auto; padding: 18px 32px; display: flex; align-items: center; justify-content: space-between; gap: 24px }
+.top { position: absolute; inset: 0 0 auto; z-index: 1 }
+.top nav, footer nav { display: flex; align-items: center; gap: 28px }
+.top nav a:not(.button) { color: var(--ink); text-decoration: none; font-size: 16px }
+.top nav a:not(.button):hover { text-decoration: underline }
+.brand { display: flex; align-items: center; gap: 8px; font-weight: 700; letter-spacing: -.02em; color: var(--ink); text-decoration: none }
+
+section { max-width: calc(var(--wide) + 64px); margin: var(--gap) auto; padding: 0 32px }
+
+/* The open book on the desk */
+.hero { max-width: none; margin-top: 0; background: var(--desk); padding: 148px max(32px, calc((100% - var(--wide)) / 2)) 136px; display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 48px; align-items: center; overflow: hidden }
+.hero-text { display: grid; gap: 26px }
+.actions { display: flex; flex-wrap: wrap; gap: 12px }
+.desk { position: relative; perspective: 1700px; width: 103% }
+.open-book { position: relative; aspect-ratio: 297 / 210; transform: rotateX(34deg) rotateZ(-9deg); transform-style: preserve-3d }
+.leaf { position: absolute; inset: 0 50% 0 0; background: url(images/open-book.webp) 0 0 / 200% 100% #fff; transform-origin: 100% 50%; transform: rotateY(9deg); border-radius: 3px 0 0 3px; box-shadow: -2px 2px 0 #f4f6f6, -3px 3px 0 #c9d2d5, -5px 5px 0 #f4f6f6, -6px 6px 0 #c9d2d5, -26px 40px 50px rgb(20 40 50 / .28); animation: open-left 1.1s cubic-bezier(.2, .7, .2, 1) }
+.leaf.right { inset: 0 0 0 50%; background-position: 100% 0; transform-origin: 0 50%; transform: rotateY(-9deg); border-radius: 0 3px 3px 0; box-shadow: 2px 2px 0 #f4f6f6, 3px 3px 0 #c9d2d5, 5px 5px 0 #f4f6f6, 6px 6px 0 #c9d2d5, 20px 40px 50px rgb(20 40 50 / .28); animation-name: open-right }
+.leaf::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to left, rgb(20 40 50 / .24), rgb(20 40 50 / .05) 9%, transparent 22%) }
+.leaf.right::after { background: linear-gradient(to right, rgb(20 40 50 / .2), rgb(20 40 50 / .04) 8%, transparent 20%) }
+.closed-book { position: absolute; width: 25%; aspect-ratio: 148.5 / 210; left: -9%; bottom: -24%; background: url(images/sheet-front.webp) 100% 0 / 200% 100% #fff; transform: rotateX(34deg) rotateZ(13deg); border-radius: 1px 3px 3px 1px; box-shadow: 1px 2px 0 #f4f6f6, 2px 3px 0 #c3cdd1, 3px 5px 0 #f4f6f6, 4px 6px 0 #c3cdd1, 14px 26px 34px rgb(20 40 50 / .32) }
+.closed-book::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to right, rgb(20 40 50 / .16), transparent 6%) }
+@keyframes open-left { from { transform: rotateY(78deg) } }
+@keyframes open-right { from { transform: rotateY(-78deg) } }
+
+.how h2 { margin-bottom: 48px }
+.steps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px }
+.steps { counter-reset: step }
+.steps li { counter-increment: step }
+.steps h3::before { content: counter(step) ". "; color: var(--teal) }
+.steps h3 { margin: 22px 0 6px }
+.tile { background: var(--desk); border-radius: 14px; aspect-ratio: 4 / 3; display: grid; place-items: center; perspective: 900px; overflow: hidden }
+.sheet { display: block; background: url(images/sheet-front.webp) 0 0 / 100% 100% #fff }
+.stack, .turning { position: relative; width: 68%; aspect-ratio: 297 / 210 }
+.stack i { position: absolute; inset: 0; background-color: #fff; box-shadow: 0 1px 3px rgb(20 40 50 / .25) }
+.stack i:nth-child(1) { transform: rotate(4deg) translate(5px, 7px) }
+.stack i:nth-child(2) { transform: rotate(-2.5deg) translate(-4px, 4px) }
+.stack .sheet { box-shadow: 0 10px 24px rgb(20 40 50 / .18) }
+.turning { transform-style: preserve-3d }
+.turning i { position: absolute; inset: 0; backface-visibility: hidden; box-shadow: 0 0 0 1px rgb(20 40 50 / .08), 0 14px 26px rgb(20 40 50 / .2) }
+.turning .blank { background: #fff; transform: rotateX(180deg) }
+.turning.go { animation: turn 3.2s .3s cubic-bezier(.6, 0, .3, 1) 2 both }
+@keyframes turn { 0%, 12% { transform: rotateX(0) } 62%, 86% { transform: rotateX(180deg) } 100% { transform: rotateX(232deg) } }
+.standing { display: flex; width: 74%; aspect-ratio: 297 / 210; transform-style: preserve-3d }
+.standing i { flex: 1; background: url(images/sheet-front.webp) 0 0 / 200% 100% #fff; transform-origin: 100% 50%; transform: rotateY(-38deg); box-shadow: 0 18px 24px -8px rgb(20 40 50 / .3); position: relative }
+.standing .front { background-position: 100% 0; transform-origin: 0 50%; transform: rotateY(26deg) }
+.standing .back::after { content: ""; position: absolute; inset: 0; background: rgb(20 40 50 / .13) }
+
+.intro { display: grid; gap: 18px; align-content: center }
+.preview .intro { max-width: 700px; margin-bottom: 48px }
+.window { border-radius: 12px; box-shadow: 0 0 0 1px rgb(20 40 50 / .14), 0 30px 70px -20px rgb(20 40 50 / .35) }
+
+.pair { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 7fr); gap: clamp(40px, 6vw, 88px); align-items: center }
+.pages { display: grid; grid-template-columns: 1fr 1fr; gap: 24px }
+.pages img { border-radius: 3px; box-shadow: 0 0 0 1px rgb(20 40 50 / .1), 0 18px 40px -14px rgb(20 40 50 / .3) }
+figcaption { margin-top: 14px; font-size: 16px; color: var(--muted) }
+
+.night { max-width: none; background: var(--night); padding: clamp(72px, 9vw, 120px) 32px }
+.night .pair { max-width: var(--wide); margin: 0 auto }
+.night h2 { color: #fff }
+.night p, .night figcaption { color: #b3c0cd }
+.night .pages img { box-shadow: 0 0 0 1px rgb(255 255 255 / .16) }
+.flipped { grid-template-columns: minmax(0, 7fr) minmax(0, 4fr) }
+.flipped .intro { order: 1 }
+
+.arabic { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: clamp(40px, 6vw, 88px); align-items: center }
+.arabic img { border-radius: 3px; box-shadow: 0 0 0 1px rgb(20 40 50 / .1), 0 24px 50px -18px rgb(20 40 50 / .35) }
+.ar { color: var(--ink); font-size: 24px; line-height: 1.7; font-weight: 600 }
+
+.more { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px }
+.more > div { border-top: 2px solid var(--ink); padding-top: 18px; display: grid; gap: 6px; align-content: start }
+
+.download { max-width: none; margin-bottom: 0; background: var(--desk); padding: clamp(72px, 9vw, 112px) max(32px, calc((100% - var(--wide)) / 2)) }
+.download .lead { margin-top: 14px }
+.files { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 20px; margin: 40px 0 56px }
+.files li { background: var(--paper); border-radius: 14px; padding: 26px }
+.files .button { margin-top: 20px; display: block; text-align: center }
+.files h3 { font-size: 24px }
+.help { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 32px; font-size: 16px }
+.help > div { display: grid; gap: 8px; align-content: start }
+.help h3 { font-size: 17px }
+.help strong { color: var(--ink) }
+
+footer { padding-block: 36px; font-size: 16px; color: var(--muted) }
+
+@media (max-width: 900px) {
+  .hero { grid-template-columns: 1fr; padding: 116px 24px 96px; gap: 40px }
+  .desk { width: 94%; margin: 0 auto }
+  .closed-book { left: -2% }
+  section, .top, footer { padding-inline: 24px }
+  .pair, .arabic { grid-template-columns: 1fr }
+  .flipped .intro { order: 0 }
+  .download, .night { padding-inline: 24px }
+  .steps, .more, .help { gap: 24px }
+  .files li { padding: 20px }
+}
+@media (max-width: 700px) {
+  .steps, .more, .files, .help { grid-template-columns: 1fr }
+  .steps { gap: 44px }
+  .files { gap: 14px }
+}
+@media (max-width: 560px) {
+  :root { font-size: 17px }
+  .wide-only { display: none }
+  .top nav { gap: 18px }
+  .pages { gap: 14px }
+  footer { flex-direction: column; align-items: flex-start }
+  footer nav { flex-wrap: wrap; gap: 8px 22px }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto }
+  .leaf, .turning.go { animation: none }
+  .turning { transform: rotateX(52deg) }
+}
