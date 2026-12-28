@@ -91,14 +91,16 @@ export interface PrinterInfo {
 export interface PrinterProfile {
   /** Backs must be turned upside down to line up with the fronts. */
   flipBacks: boolean
-  /** Backs must be sent in the opposite order. */
+  /** Backs must be sent in the opposite order to the fronts. */
   reverseBacks: boolean
+  /** Backs must be sent last sheet first, or the finished stack comes out in the wrong order to fold. */
+  reverseStack: boolean
   /** The stack must be turned over before it goes back in. */
   turnOver: boolean
   tested: boolean
 }
 
-export const UNTESTED_PROFILE: PrinterProfile = { flipBacks: true, reverseBacks: false, turnOver: true, tested: false }
+export const UNTESTED_PROFILE: PrinterProfile = { flipBacks: true, reverseBacks: false, reverseStack: false, turnOver: true, tested: false }
 
 export const DEFAULT_SETTINGS: BookSettings = {
   binding: 'booklet', direction: 'ltr', blanks: 'end', sheetsPerGroup: 'auto',

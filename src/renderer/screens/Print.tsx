@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { batches, impose } from '../../core/imposition'
+import { batches, impose, printOrder } from '../../core/imposition'
 import { sheetsToPrint, type JobEvent } from '../../core/job'
 import { formatPages } from '../../core/pageList'
 import type { JobView, Printer } from '../../shared/api'
@@ -69,6 +69,8 @@ function Guide({ job }: { job: JobView }) {
   const { state, rounds } = job
   const go = useApp((s) => s.go)
   const sheets = sheetsToPrint(state, rounds[state.round])
+  // People find a bad sheet by counting them as they came out.
+  const printed = printOrder(sheets, 'front', job.profile)
   const send = (event: JobEvent): void => attempt(() => window.api.sendJob(job.id, event))
   const round = rounds.length > 1 ? `Round ${state.round + 1} of ${rounds.length}` : 'One round'
   const label = state.redo ? `${round}: printing ${sheetsText(sheets.length)} again` : round
@@ -104,7 +106,7 @@ function Guide({ job }: { job: JobView }) {
         <h1>Did {sheetsText(sheets.length)} come out clean?</h1>
         <p>Wait until the printer stops. If a sheet jammed, print its front again and put it back in its place in the stack.</p>
         <button className="primary" onClick={() => send({ type: 'good' })}>Yes, all good</button>
-        <Redo sheets={sheets} face="front" onRedo={(chosen) => send({ type: 'redo', sheets: chosen })} />
+        <Redo sheets={printed} face="front" onRedo={(chosen) => send({ type: 'redo', sheets: chosen })} />
       </>}
 
       {state.phase === 'flip' && <>
@@ -117,7 +119,7 @@ function Guide({ job }: { job: JobView }) {
         <h1>Are the backs right too?</h1>
         <p>Wait until the printer stops, then put this stack aside, in order.</p>
         <button className="primary" onClick={() => send({ type: 'good' })}>{state.round + 1 < rounds.length ? 'Yes, next round' : 'Yes, finish'}</button>
-        <Redo sheets={sheets} face="back" onRedo={(chosen) => send({ type: 'redo', sheets: chosen })} />
+        <Redo sheets={printed} face="back" onRedo={(chosen) => send({ type: 'redo', sheets: chosen })} />
       </>}
 
       {state.phase === 'done' && <Finished job={job} />}
@@ -165,7 +167,7 @@ function Finished({ job }: { job: JobView }) {
       </ol>
     ) : (
       <ol className="plain">
-        <li>{rounds.length > 1 ? 'Put the rounds together in order, then cut' : 'Cut'} the whole stack down the middle.</li>
+        <li>{rounds.length > 1 && 'Put the rounds together in order. '}Turn the whole stack so page 1 is on top, then cut it down the middle.</li>
         <li>Put the {first} pile on top of the other pile. Page 1 is on top.</li>
         <li>Glue, punch or spiral-bind the {first} edge.</li>
       </ol>

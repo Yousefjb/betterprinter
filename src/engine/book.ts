@@ -3,7 +3,7 @@ import { readFile, writeFile } from 'node:fs/promises'
 import { basename, extname } from 'node:path'
 import { setImmediate as breathe } from 'node:timers/promises'
 import { detectDirection } from '../core/direction'
-import { impose, type Direction, type Sheet } from '../core/imposition'
+import { impose, printOrder, type Direction, type Sheet } from '../core/imposition'
 import type { Face } from '../core/layout'
 import { pageKey } from '../core/pageKey'
 import type { BookEdits, BookInfo, BookPage, BookSettings, Method, PageItem, PrinterProfile, RawImage } from '../shared/types'
@@ -224,10 +224,8 @@ export class BookEngine {
 
   /** Writes the PDF that goes to the printer: one side of the given sheets, in the order the printer needs. */
   async write(id: string, edits: BookEdits, settings: BookSettings, sheets: number[], face: Face, profile: PrinterProfile, file: string): Promise<void> {
-    const doc = await this.compose(id, edits, settings, (all) => {
-      const chosen = sheets.map((n) => all[n])
-      return face === 'back' && profile.reverseBacks ? chosen.reverse() : chosen
-    }, face, face === 'back' && profile.flipBacks ? 'portrait-flipped' : 'portrait')
+    const doc = await this.compose(id, edits, settings, (all) => printOrder(sheets.map((n) => all[n]), face, profile),
+      face, face === 'back' && profile.flipBacks ? 'portrait-flipped' : 'portrait')
     try {
       await writeFile(file, doc.save())
     } finally {

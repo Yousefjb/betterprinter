@@ -219,17 +219,19 @@ test('a new printer must be tested, and the answers are remembered', async ({ bp
   await page.getByRole('button', { name: 'Print 2 test fronts' }).click()
   await page.getByRole('button', { name: 'Print 2 test backs' }).click()
   // Both sides landed on one side: the guide changes and the test starts over.
-  await page.getByRole('button', { name: /The back is empty/ }).click()
+  await page.getByRole('button', { name: /The other side is empty/ }).click()
   await page.getByRole('button', { name: 'Print 2 test fronts' }).click()
   await expect(page.getByText('Do not turn it over')).toBeVisible()
   await page.getByRole('button', { name: 'Print 2 test backs' }).click()
+  await expect(page.getByRole('heading', { name: /Which one is on top/ })).toBeVisible()
   await bp.shot('printer-test')
+  await page.getByRole('button', { name: 'BACK 1' }).click()
   await page.getByRole('button', { name: 'Down' }).click()
   await page.getByRole('button', { name: 'BACK 2' }).click()
   await expect(page.getByText('This printer has been tested.')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Prepare print job' })).toBeEnabled()
   const saved = await page.evaluate(async () => (await window.api.printers()).find((p) => p.name === 'test-printer')?.profile)
-  expect(saved).toEqual({ flipBacks: false, reverseBacks: true, turnOver: false, tested: true })
+  expect(saved).toEqual({ flipBacks: false, reverseBacks: true, reverseStack: true, turnOver: false, tested: true })
 })
 
 test('an article keeps the spacing of its web page, and page numbers can be added', async ({ bp }) => {

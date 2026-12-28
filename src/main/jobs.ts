@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { batches, impose } from '../core/imposition'
 import { NEW_JOB, next, resume, sheetsToPrint, type JobEvent } from '../core/job'
 import type { JobView, NewJob } from '../shared/api'
-import { DEFAULT_SETTINGS, noEdits, type BookEdits } from '../shared/types'
+import { DEFAULT_SETTINGS, UNTESTED_PROFILE, noEdits, type BookEdits } from '../shared/types'
 import type { EngineClient } from './engineClient'
 import type { Printers } from './printing/printers'
 import { readJson, writeJson } from './store'
@@ -33,7 +33,7 @@ export class Jobs {
       const job = await readJson<Job>(join(this.folder, id, 'job.json'))
       if (!job) continue
       // Jobs saved by an older version lack newer settings.
-      job.view = { ...job.view, settings: { ...DEFAULT_SETTINGS, ...job.view.settings }, state: resume(job.view.state), status: '', error: '', needsPassword: false }
+      job.view = { ...job.view, settings: { ...DEFAULT_SETTINGS, ...job.view.settings }, profile: { ...UNTESTED_PROFILE, ...job.view.profile }, state: resume(job.view.state), status: '', error: '', needsPassword: false }
       job.edits = { ...noEdits(0), ...job.edits }
       this.jobs.set(id, job)
     }
@@ -70,6 +70,8 @@ export class Jobs {
     if (!job) throw new Error('This print job no longer exists.')
     // Results come from the printer, never from a button.
     if (event.type === 'printed' || event.type === 'failed') return
+    // Fronts and backs must be sent for the same paper handling, so a new test only counts from the next fronts.
+    if (event.type === 'start') job.view = { ...job.view, profile: await this.printers.profile(job.view.printer) }
     await this.apply(job, event)
   }
 
@@ -84,7 +86,7 @@ export class Jobs {
   }
 
   private async print(job: Job): Promise<void> {
-    const { id, state, rounds, settings, printer, title } = job.view
+    const { id, state, rounds, settings, printer, title, profile } = job.view
     const face = state.phase === 'printing-fronts' ? 'front' : 'back'
     const sheets = sheetsToPrint(state, rounds[state.round])
     const abort = new AbortController()
@@ -99,7 +101,6 @@ export class Jobs {
       status('Preparing the pages…')
       folder = await mkdtemp(join(tmpdir(), 'betterprinter-'))
       const file = join(folder, 'sheets.pdf')
-      const profile = await this.printers.profile(printer)
       await this.engine.on('write', await this.book(id), job.edits, settings, sheets, face, profile, file)
       if (abort.signal.aborted) throw new Error('Printing was cancelled.')
       await this.printers.print(

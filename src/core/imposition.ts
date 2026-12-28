@@ -68,6 +68,15 @@ export function impose(pageCount: number, options: ImpositionOptions): Sheet[] {
   return sheets
 }
 
+/**
+ * The order to print one side of the sheets in. Backs go in the order that leaves the finished stack ready to
+ * fold, and fronts in the order that puts each one behind its own back.
+ */
+export function printOrder<T>(sheets: T[], face: 'front' | 'back', printer: { reverseBacks: boolean; reverseStack: boolean }): T[] {
+  const reversed = face === 'back' ? printer.reverseStack : printer.reverseStack !== printer.reverseBacks
+  return reversed ? sheets.toReversed() : sheets
+}
+
 /** Splits the job into print-flip-print rounds. A folded group is never split across two rounds. */
 export function batches(sheets: Sheet[], binding: Binding, maxSheets: number): Sheet[][] {
   const limit = Math.max(1, Math.floor(maxSheets))

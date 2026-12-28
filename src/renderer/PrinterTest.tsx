@@ -3,9 +3,9 @@ import type { Printer } from '../shared/api'
 import { UNTESTED_PROFILE, type PrinterProfile } from '../shared/types'
 import { FlipGuide } from './FlipGuide'
 
-type Step = 'start' | 'flip' | 'arrow' | 'number' | 'again'
+type Step = 'start' | 'flip' | 'stack' | 'arrow' | 'number' | 'again'
 
-/** Learns how a printer handles a flipped stack, from two test sheets and two questions. */
+/** Learns how a printer handles a flipped stack, from two test sheets and three questions. */
 export function PrinterTest({ printer, onDone, onCancel }: { printer: Printer; onDone: () => void; onCancel: () => void }) {
   const [step, setStep] = useState<Step>('start')
   const [profile, setProfile] = useState<PrinterProfile>({ ...UNTESTED_PROFILE, turnOver: true })
@@ -42,14 +42,21 @@ export function PrinterTest({ printer, onDone, onCancel }: { printer: Printer; o
       {step === 'flip' && <>
         <h2>Put the 2 sheets back</h2>
         <FlipGuide profile={profile} />
-        <div className="row"><button className="primary" disabled={busy} onClick={() => void print('back', 'arrow')}>{busy ? 'Printing…' : 'Print 2 test backs'}</button><button className="quiet" onClick={onCancel}>Cancel</button></div>
+        <div className="row"><button className="primary" disabled={busy} onClick={() => void print('back', 'stack')}>{busy ? 'Printing…' : 'Print 2 test backs'}</button><button className="quiet" onClick={onCancel}>Cancel</button></div>
+      </>}
+      {step === 'stack' && <>
+        <h2>Pick up both sheets together and keep them in the same order. Turn the pair so the BACK sides face you. Which one is on top?</h2>
+        <div className="answers">
+          <button onClick={() => { setProfile({ ...profile, reverseStack: true }); setStep('arrow') }}><b>BACK 1</b></button>
+          <button onClick={() => { setProfile({ ...profile, reverseStack: false }); setStep('arrow') }}><b>BACK 2</b></button>
+          <button onClick={() => { setProfile({ ...profile, turnOver: !profile.turnOver }); setStep('again') }}><b className="arrow">✕</b>FRONT and BACK are on the same side. The other side is empty.</button>
+        </div>
       </>}
       {step === 'arrow' && <>
         <h2>Hold the sheet marked FRONT 1 with its arrow pointing up. Turn it over sideways, like a page in a book. Where does the arrow on the back point?</h2>
         <div className="answers">
           <button onClick={() => { setProfile({ ...profile, flipBacks: true }); setStep('number') }}><b className="arrow">⇧</b>Up</button>
           <button onClick={() => { setProfile({ ...profile, flipBacks: false }); setStep('number') }}><b className="arrow">⇩</b>Down</button>
-          <button onClick={() => { setProfile({ ...profile, turnOver: !profile.turnOver }); setStep('again') }}><b className="arrow">✕</b>The back is empty. Both printed on one side.</button>
         </div>
       </>}
       {step === 'number' && <>

@@ -8,7 +8,9 @@ export class Printers {
   constructor(private readonly drivers: PrinterDriver[], private readonly file: string) {}
 
   private async profiles(): Promise<Record<string, PrinterProfile>> {
-    return (await readJson<Record<string, PrinterProfile>>(this.file)) ?? {}
+    const saved = (await readJson<Record<string, Partial<PrinterProfile>>>(this.file)) ?? {}
+    // Printers tested with an older version lack newer answers.
+    return Object.fromEntries(Object.entries(saved).map(([name, profile]) => [name, { ...UNTESTED_PROFILE, ...profile }]))
   }
 
   async list(): Promise<Printer[]> {

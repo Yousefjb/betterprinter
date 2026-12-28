@@ -23,9 +23,9 @@ test('opens books and knows their reading direction', async () => {
 
 test('backs follow the printer profile', async () => {
   const { id } = await engine.open(path('english'))
-  const pages = async (reverseBacks: boolean, flipBacks: boolean) => {
-    const file = join(folder, `${reverseBacks}-${flipBacks}.pdf`)
-    await engine.write(id, noEdits(10), DEFAULT_SETTINGS, [0, 1, 2], 'back', { ...UNTESTED_PROFILE, reverseBacks, flipBacks }, file)
+  const pages = async (reverseStack: boolean, flipBacks: boolean) => {
+    const file = join(folder, `${reverseStack}-${flipBacks}.pdf`)
+    await engine.write(id, noEdits(10), DEFAULT_SETTINGS, [0, 1, 2], 'back', { ...UNTESTED_PROFILE, reverseStack, flipBacks }, file)
     const doc = await read(file)
     return Array.from({ length: doc.pageCount }, (_, i) => doc.withPage(i, (p) => ({
       size: [Math.round(p.width), Math.round(p.height)], chapters: p.textOf().match(/Chapter \d+/g), ink: inkBounds(p.renderAt(36))!
