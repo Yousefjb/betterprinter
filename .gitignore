@@ -4,5 +4,6 @@ dist/
 test-results/
 playwright-report/
 tests/output/
+build/THIRD-PARTY.txt
 .DS_Store
 *.log

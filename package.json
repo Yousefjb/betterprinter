@@ -14,7 +14,7 @@
     "test": "vitest run",
     "test:e2e": "electron-vite build && playwright test",
     "samples": "electron scripts/make-samples.mjs",
-    "dist": "electron-vite build && electron-builder"
+    "dist": "node scripts/make-notices.mjs && electron-vite build && electron-builder"
   },
   "dependencies": {
     "@embedpdf/pdfium": "^2.15.1",
@@ -68,7 +68,13 @@
       "asarUnpack": [
         "node_modules/pdf-to-printer/**"
       ],
-      "artifactName": "BetterPrinter-${version}-windows-setup.${ext}"
+      "artifactName": "BetterPrinter-${version}-windows-setup.${ext}",
+      "extraResources": [
+        {
+          "from": "build/licenses/SumatraPDF-GPL-3.0.txt",
+          "to": "SumatraPDF-GPL-3.0.txt"
+        }
+      ]
     },
     "linux": {
       "target": [
@@ -80,7 +86,13 @@
       "files": [
         "!node_modules/pdf-to-printer/**"
       ]
-    }
+    },
+    "extraResources": [
+      {
+        "from": "build/THIRD-PARTY.txt",
+        "to": "THIRD-PARTY.txt"
+      }
+    ]
   },
   "repository": {
     "type": "git",

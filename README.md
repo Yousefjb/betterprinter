@@ -15,7 +15,7 @@ It puts two pages on each side of the paper, prints the fronts, shows you how to
 
 ## Get it
 
-Open the latest green run under [Actions](https://github.com/Yousefjb/betterprinter/actions/workflows/build.yml) and download the file for your computer from its **Artifacts**. You need to be signed in to GitHub.
+Download the file for your computer from the [Releases](https://github.com/Yousefjb/betterprinter/releases) page.
 
 | Computer | File |
 |---|---|
@@ -52,6 +52,18 @@ pnpm dist
 ```
 
 This builds for the computer you are on. On GitHub, every push to `main` runs all tests and builds the Mac and Windows installers (`.github/workflows/build.yml`).
+
+To publish a new version, commit your work, then run:
+
+```bash
+pnpm version minor
+```
+
+```bash
+git push --follow-tags
+```
+
+The first command raises the version number and tags it. The tag makes GitHub publish the installers on the Releases page once all tests pass.
 
 ## Where things are
 
